@@ -985,15 +985,8 @@ CONFIG_IPC_LOGGING=y
 CONFIG_IPC_LOG_MINIDUMP_BUFFERS=16
 CONFIG_BUG_ON_DATA_CORRUPTION=y
 
-# SukiSU Ultra main uses runtime probes and syscall tracepoints.
 CONFIG_KPROBES=y
 CONFIG_KALLSYMS=y
-CONFIG_KSU=m
-CONFIG_KSU_MANUAL_SU=y
-# CONFIG_KSU_DEBUG is not set
-# CONFIG_KSU_DISABLE_MANAGER is not set
-# CONFIG_KSU_DISABLE_POLICY is not set
-# CONFIG_KPM is not set
 
 # Kernel logging and crash capture
 # CONFIG_VENUS_BOOTTRACE is not set

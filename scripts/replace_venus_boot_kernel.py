@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0
 """Replace only the kernel block of a strict Venus Android boot-v3 image.
 
-Accepts an unpatched or official-ksud-patched image. Keeps the compressed
+Accepts a standard boot-v3 image. Keeps the compressed
 ramdisk byte-for-byte, changes only kernel_size in the header, and refuses
 trailing data, nonzero alignment padding, and output overwrites. No device I/O.
 """
@@ -14,7 +14,7 @@ import struct
 import sys
 import zlib
 
-from pack_venus_sukisu_lkm import PAGE, kernel_info, parse_boot, publish, require, sha, stamp
+from venus_boot_image import PAGE, kernel_info, parse_boot, publish, require, sha, stamp
 
 
 def main():

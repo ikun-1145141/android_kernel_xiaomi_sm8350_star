@@ -22,8 +22,8 @@ release contains ``-DSL-qgki-debug``. The images are::
 
 ``DEBUG=0 bash build_venus.sh`` builds the normal kernel with the logger
 disabled. ``KPM=1 DEBUG=1`` selects ``out-venus-5.4.302-kpm-debug``. An explicit
-``OUT_DIR`` overrides either default. Existing KPM, MGLRU, ReSukiSU and SuSFS
-build options retain their existing behavior.
+``OUT_DIR`` overrides either default. Existing build options retain their
+existing behavior.
 
 These are kernel images, not repacked boot images or flashable ZIP files.
 

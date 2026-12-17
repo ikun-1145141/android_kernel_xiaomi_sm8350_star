@@ -201,5 +201,4 @@ obj-$(CONFIG_S390)		+= s390/
 
 ifeq ($(CONFIG_ARCH_LAHAINA),y)
 obj-y += fragmention/
-obj-$(CONFIG_KSU) += kernelsu/
 endif

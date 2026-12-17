@@ -254,9 +254,3 @@ source "drivers/hte/Kconfig"
 source "drivers/cdx/Kconfig"
 
 endmenu
-
-if ARCH_LAHAINA
-
-source "drivers/kernelsu/Kconfig"
-
-endif # ARCH_LAHAINA
