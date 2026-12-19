@@ -19,6 +19,7 @@ fi
 if [[ -n ${TOOLCHAIN_BIN:-} ]]; then
     export PATH="$TOOLCHAIN_BIN:$PATH"
 fi
+[[ ! -d "$HOME/.cargo/bin" ]] || export PATH="$HOME/.cargo/bin:$PATH"
 
 if ! command -v clang >/dev/null 2>&1; then
     echo "clang not found; install Android NDK r29 or set TOOLCHAIN_BIN" >&2
@@ -27,6 +28,17 @@ fi
 clang_version=$(clang --version 2>&1 | head -1)
 if [[ "$clang_version" != *"clang version 21.0.0"* ]]; then
     echo "Expected Android NDK Clang 21.0.0, found: $clang_version" >&2
+    exit 1
+fi
+
+# Official GKI 6.18 LKM Split-BTF ABI requires pahole >= 1.27 and host rustc for KCFI integer normalization
+pahole_cmd=${PAHOLE:-pahole}
+if ! command -v "$pahole_cmd" >/dev/null 2>&1; then
+    echo "pahole >= 1.27 is required for GKI 6.18 LKM BTF compatibility" >&2
+    exit 1
+fi
+if ! command -v rustc >/dev/null 2>&1; then
+    echo "rustc is required on PATH for GKI 6.18 KCFI integer normalization compatibility" >&2
     exit 1
 fi
 
@@ -39,9 +51,11 @@ exec > >(tee "$build_log") 2>&1
 echo "Build started: $(date --iso-8601=seconds)"
 echo "Source root: $root"
 echo "Output directory: $out"
+echo "Clang: $(command -v clang) ($clang_version)"
+echo "pahole: $(command -v "$pahole_cmd") ($("$pahole_cmd" --version))"
+echo "rustc: $(command -v rustc) ($(rustc --version))"
 
-# Pass RUSTC=false so host rustc does not alter KCFI integer normalization or enable HAVE_RUST
-args=(-C "$root" O="$out" ARCH=arm64 LLVM=1 LLVM_IAS=1 RUSTC=false LOCALVERSION=)
+args=(-C "$root" O="$out" ARCH=arm64 LLVM=1 LLVM_IAS=1 PAHOLE="$pahole_cmd" LOCALVERSION=)
 jobs=${JOBS:-$(nproc)}
 localversion=${STAR_LOCALVERSION:-"-android17-20261219-ikun-NekoMake-star-abogki576585092-4k"}
 
@@ -55,16 +69,51 @@ fi
     --set-str LOCALVERSION "$localversion" \
     --disable LOCALVERSION_AUTO \
     --set-str CMDLINE "cgroup_disable=pressure mitigations=off sched_proxy_exec=0 androidboot.selinux=permissive" \
+    --enable CMDLINE_EXTEND \
     --disable VENUS_BOOTTRACE \
-    --disable KASAN \
-    --disable DEBUG_INFO \
-    --disable DEBUG_INFO_DWARF5 \
-    --disable DEBUG_INFO_BTF \
-    --disable DEBUG_INFO_BTF_MODULES \
-    --enable DEBUG_INFO_NONE \
-    --disable SCHED_CLASS_EXT \
     --disable WERROR \
     --set-str LD_ORPHAN_WARN_LEVEL "warn" \
+    --enable MODULES \
+    --enable MODULE_UNLOAD \
+    --disable MODVERSIONS \
+    --enable KALLSYMS \
+    --enable KALLSYMS_ALL \
+    --enable KPROBES \
+    --enable FORTIFY_SOURCE \
+    --enable SLAB_BUCKETS \
+    --enable MEM_ALLOC_PROFILING \
+    --disable MEM_ALLOC_PROFILING_ENABLED_BY_DEFAULT \
+    --disable MEM_ALLOC_PROFILING_DEBUG \
+    --enable KASAN \
+    --enable KASAN_HW_TAGS \
+    --disable KASAN_GENERIC \
+    --disable KASAN_SW_TAGS \
+    --enable KASAN_VMALLOC \
+    --disable KASAN_EXTRA_INFO \
+    --enable VIRTUALIZATION \
+    --enable KVM \
+    --enable STACKTRACE_BUILD_ID \
+    --enable DYNAMIC_DEBUG_CORE \
+    --module KUNIT \
+    --disable KUNIT_ALL_TESTS \
+    --disable KUNIT_TEST \
+    --disable KUNIT_EXAMPLE_TEST \
+    --disable DEBUG_INFO_NONE \
+    --enable DEBUG_INFO \
+    --enable DEBUG_INFO_DWARF5 \
+    --enable DEBUG_INFO_BTF \
+    --enable DEBUG_INFO_BTF_MODULES \
+    --disable MODULE_ALLOW_BTF_MISMATCH \
+    --enable CFI \
+    --enable CFI_ICALL_NORMALIZE_INTEGERS \
+    --disable CFI_PERMISSIVE \
+    --enable SHADOW_CALL_STACK \
+    --enable SCHED_CLASS_EXT \
+    --enable SCHED_PROXY_EXEC \
+    --enable SCHED_WALT \
+    --enable GKI_DYNAMIC_TASK_STRUCT_SIZE \
+    --set-val GKI_TASK_STRUCT_VENDOR_SIZE_MAX 1280 \
+    --enable MEMCG_V1 \
     --enable MACH_XIAOMI \
     --enable MACH_XIAOMI_VENUS \
     --enable MACH_XIAOMI_STAR \
@@ -89,7 +138,7 @@ fi
 
 make "${args[@]}" olddefconfig
 
-# Verify critical Star config invariants before building
+# Verify both Star hardware drivers AND GKI 6.18 LKM binary ABI invariants
 python3 - "$out/.config" "$localversion" <<'PYVERIFY'
 import pathlib, sys
 cfg_path, want_lv = pathlib.Path(sys.argv[1]), f'"{sys.argv[2]}"'
@@ -99,7 +148,7 @@ for line in cfg_path.read_text().splitlines():
         k, v = line.split('=', 1)
         vals[k] = v
         if k.startswith('CONFIG_KSU'):
-            raise SystemExit(f'Unexpected KSU config present: {line}')
+            raise SystemExit(f'Unexpected built-in KSU config present: {line}')
     elif line.startswith('# CONFIG_') and line.endswith(' is not set'):
         vals[line[2:-11]] = 'n'
 
@@ -118,23 +167,36 @@ expected = {
     'CONFIG_QCOM_Q6V5_PAS': 'y',
     'CONFIG_QCOM_Q6V5_MSS': 'y',
     'CONFIG_USB_DWC3_MSM': 'y',
-    'CONFIG_CFI': 'y',
-    'CONFIG_CFI_ICALL_NORMALIZE_INTEGERS': 'y',
-    'CONFIG_HAVE_RUST': 'n',
-    'CONFIG_HAVE_CFI_ICALL_NORMALIZE_INTEGERS_RUSTC': 'n',
-    'CONFIG_KASAN': 'n',
-    'CONFIG_DEBUG_INFO_BTF': 'n',
-    'CONFIG_DEBUG_INFO_NONE': 'y',
-    'CONFIG_SCHED_CLASS_EXT': 'n',
     'CONFIG_ZRAM_BACKEND_LZ4': 'y',
     'CONFIG_ZRAM_DEF_COMP': '"lz4"',
     'CONFIG_LOCALVERSION': want_lv,
     'CONFIG_LOCALVERSION_AUTO': 'n',
+    # GKI 6.18 Official LKM ABI invariants (SukiSU / ReSukiSU / KernelSU LKM)
+    'CONFIG_MODULES': 'y',
+    'CONFIG_MODULE_UNLOAD': 'y',
+    'CONFIG_MODVERSIONS': 'n',
+    'CONFIG_KALLSYMS_ALL': 'y',
+    'CONFIG_KPROBES': 'y',
+    'CONFIG_KASAN': 'y',
+    'CONFIG_KASAN_HW_TAGS': 'y',
+    'CONFIG_KASAN_VMALLOC': 'y',
+    'CONFIG_DEBUG_INFO_DWARF5': 'y',
+    'CONFIG_DEBUG_INFO_BTF': 'y',
+    'CONFIG_DEBUG_INFO_BTF_MODULES': 'y',
+    'CONFIG_CFI': 'y',
+    'CONFIG_CFI_ICALL_NORMALIZE_INTEGERS': 'y',
+    'CONFIG_HAVE_RUST': 'y',
+    'CONFIG_HAVE_CFI_ICALL_NORMALIZE_INTEGERS_RUSTC': 'y',
+    'CONFIG_SCHED_CLASS_EXT': 'y',
+    'CONFIG_SCHED_PROXY_EXEC': 'y',
+    'CONFIG_GKI_DYNAMIC_TASK_STRUCT_SIZE': 'y',
+    'CONFIG_STACKTRACE_BUILD_ID': 'y',
+    'CONFIG_DYNAMIC_DEBUG_CORE': 'y',
 }
 bad = {k: (w, vals.get(k, 'n')) for k, w in expected.items() if vals.get(k, 'n') != w}
 if bad:
-    raise SystemExit('Star 6.18 config verification FAILED: ' + repr(bad))
-print('Star 6.18 profile config verification: PASS')
+    raise SystemExit('Star 6.18 LKM-ABI config verification FAILED: ' + repr(bad))
+print('Star 6.18 hardware + GKI LKM-ABI config verification: PASS')
 PYVERIFY
 
 make "${args[@]}" KBUILD_MODPOST_WARN= -j"$jobs" Image Image.gz modules
