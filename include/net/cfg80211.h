@@ -6500,6 +6500,7 @@ struct wiphy_nan_capa {
  */
 struct wiphy {
 	struct mutex mtx;
+	int mtx_nest_depth;
 
 	/* assign these fields before you register the wiphy */
 
@@ -6847,6 +6848,10 @@ struct cfg80211_cqm_config;
 static inline void wiphy_lock(struct wiphy *wiphy)
 	__acquires(&wiphy->mtx)
 {
+	if (mutex_get_owner(&wiphy->mtx) == current) {
+		wiphy->mtx_nest_depth++;
+		return;
+	}
 	mutex_lock(&wiphy->mtx);
 	__acquire(&wiphy->mtx);
 }
@@ -6858,13 +6863,19 @@ static inline void wiphy_lock(struct wiphy *wiphy)
 static inline void wiphy_unlock(struct wiphy *wiphy)
 	__releases(&wiphy->mtx)
 {
+	if (IS_ERR_OR_NULL(wiphy))
+		return;
+	if (wiphy->mtx_nest_depth > 0) {
+		wiphy->mtx_nest_depth--;
+		return;
+	}
 	__release(&wiphy->mtx);
 	mutex_unlock(&wiphy->mtx);
 }
 
 DEFINE_GUARD(wiphy, struct wiphy *,
-	     mutex_lock(&_T->mtx),
-	     mutex_unlock(&_T->mtx))
+	     wiphy_lock(_T),
+	     wiphy_unlock(_T))
 
 struct wiphy_work;
 typedef void (*wiphy_work_func_t)(struct wiphy *, struct wiphy_work *);

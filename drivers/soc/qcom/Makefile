@@ -111,4 +111,6 @@ obj-$(CONFIG_QTI_HW_MEMLAT) += rimps_memlat.o
 obj-$(CONFIG_QCOM_QFPROM_SYS) += qfprom-sys.o
 endif
 
+ifneq ($(CONFIG_MACH_XIAOMI_STAR),y)
 obj-$(CONFIG_MACH_XIAOMI_VENUS) += venus-board.o
+endif

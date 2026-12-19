@@ -128,6 +128,30 @@ put:
 }
 EXPORT_SYMBOL_GPL(qcom_smem_state_get);
 
+static void devm_qcom_smem_state_release(void *data)
+{
+	qcom_smem_state_put(data);
+}
+
+struct qcom_smem_state *devm_qcom_smem_state_get(struct device *dev,
+						  const char *con_id,
+						  unsigned *bit)
+{
+	struct qcom_smem_state *state;
+	int ret;
+
+	state = qcom_smem_state_get(dev, con_id, bit);
+	if (IS_ERR(state))
+		return state;
+
+	ret = devm_add_action_or_reset(dev, devm_qcom_smem_state_release, state);
+	if (ret)
+		return ERR_PTR(ret);
+
+	return state;
+}
+EXPORT_SYMBOL_GPL(devm_qcom_smem_state_get);
+
 static void qcom_smem_state_release(struct kref *ref)
 {
 	struct qcom_smem_state *state = container_of(ref, struct qcom_smem_state, refcount);

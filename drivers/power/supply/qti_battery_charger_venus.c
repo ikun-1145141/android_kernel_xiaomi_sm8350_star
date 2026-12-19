@@ -163,6 +163,106 @@ enum wireless_property_id {
 	WLS_PROP_MAX,
 };
 
+#ifdef CONFIG_MACH_XIAOMI_STAR
+enum xm_property_id {
+	XM_PROP_RESISTANCE_ID = 0,
+	XM_PROP_VERIFY_DIGEST = 1,
+	XM_PROP_CONNECTOR_TEMP = 2,
+	XM_PROP_AUTHENTIC = 3,
+	XM_PROP_CHIP_OK = 4,
+	XM_PROP_SOC_DECIMAL = 5,
+	XM_PROP_SOC_DECIMAL_RATE = 6,
+	XM_PROP_SHUTDOWN_DELAY = 7,
+	XM_PROP_VBUS_DISABLE = 8,
+	XM_PROP_CC_ORIENTATION = 9,
+	XM_PROP_SLAVE_BATT_PRESENT = 10,
+	XM_PROP_BQ2597X_CHIP_OK = 11,
+	XM_PROP_BQ2597X_SLAVE_CHIP_OK = 12,
+	XM_PROP_BQ2597X_BUS_CURRENT = 13,
+	XM_PROP_BQ2597X_SLAVE_BUS_CURRENT = 14,
+	XM_PROP_BQ2597X_BUS_DELTA = 15,
+	XM_PROP_BQ2597X_BUS_VOLTAGE = 16,
+	XM_PROP_BQ2597X_BATTERY_PRESENT = 17,
+	XM_PROP_BQ2597X_SLAVE_BATTERY_PRESENT = 18,
+	XM_PROP_BQ2597X_BATTERY_VOLTAGE = 19,
+	XM_PROP_COOL_MODE = 20,
+	XM_PROP_BT_TRANSFER_START = 21,
+	XM_PROP_MASTER_SMB1396_ONLINE = 22,
+	XM_PROP_MASTER_SMB1396_IIN = 23,
+	XM_PROP_SLAVE_SMB1396_ONLINE = 24,
+	XM_PROP_SLAVE_SMB1396_IIN = 25,
+	XM_PROP_SMB_IIN_DIFF = 26,
+	XM_PROP_TX_MACL = 27,
+	XM_PROP_TX_MACH = 28,
+	XM_PROP_RX_CRL = 29,
+	XM_PROP_RX_CRH = 30,
+	XM_PROP_RX_CEP = 31,
+	XM_PROP_BT_STATE = 32,
+	XM_PROP_REVERSE_CHG_MODE = 33,
+	XM_PROP_REVERSE_CHG_STATE = 34,
+	XM_PROP_WLS_FW_STATE = 35,
+	XM_PROP_RX_VOUT = 36,
+	XM_PROP_RX_VRECT = 37,
+	XM_PROP_RX_IOUT = 38,
+	XM_PROP_TX_ADAPTER = 39,
+	XM_PROP_OP_MODE = 40,
+	XM_PROP_WLS_DIE_TEMP = 41,
+	XM_PROP_WLS_CAR_ADAPTER = 42,
+	XM_PROP_WLS_TX_SPEED = 43,
+	XM_PROP_INPUT_SUSPEND = 44,
+	XM_PROP_REAL_TYPE = 45,
+	XM_PROP_VERIFY_PROCESS = 46,
+	XM_PROP_VDM_CMD_CHARGER_VERSION = 47,
+	XM_PROP_VDM_CMD_CHARGER_VOLTAGE = 48,
+	XM_PROP_VDM_CMD_CHARGER_TEMP = 49,
+	XM_PROP_VDM_CMD_SESSION_SEED = 50,
+	XM_PROP_VDM_CMD_AUTHENTICATION = 51,
+	XM_PROP_VDM_CMD_VERIFIED = 52,
+	XM_PROP_VDM_CMD_REMOVE_COMPENSATION = 53,
+	XM_PROP_VDM_CMD_REVERSE_AUTHEN = 54,
+	XM_PROP_CURRENT_STATE = 55,
+	XM_PROP_ADAPTER_ID = 56,
+	XM_PROP_ADAPTER_SVID = 57,
+	XM_PROP_PD_VERIFED = 58,
+	XM_PROP_PDO2 = 59,
+	XM_PROP_UVDM_STATE = 60,
+	XM_PROP_VDM_CMD_SINK_SOC = 61,
+	XM_PROP_WLS_BIN = 62,
+	XM_PROP_FASTCHGMODE = 63,
+	XM_PROP_APDO_MAX = 64,
+	XM_PROP_THERMAL_REMOVE = 65,
+	XM_PROP_VOTER_DEBUG = 66,
+	XM_PROP_FG_RM = 67,
+	XM_PROP_WLSCHARGE_CONTROL_LIMIT = 68,
+	XM_PROP_MTBF_CURRENT = 69,
+	XM_PROP_FAKE_TEMP = 70,
+	XM_PROP_QBG_VBAT = 71,
+	XM_PROP_QBG_VPH_PWR = 72,
+	XM_PROP_QBG_TEMP = 73,
+	XM_PROP_FB_BLANK_STATE = 74,
+	XM_PROP_THERMAL_TEMP = 75,
+	XM_PROP_TYPEC_MODE = 76,
+	XM_PROP_NIGHT_CHARGING = 77,
+	XM_PROP_SMART_BATT = 78,
+	XM_PROP_FG1_QMAX = 79,
+	XM_PROP_FG1_RM = 80,
+	XM_PROP_FG1_FCC = 81,
+	XM_PROP_FG1_SOH = 82,
+	XM_PROP_FG1_FCC_SOH = 83,
+	XM_PROP_FG1_CYCLE = 84,
+	XM_PROP_FG1_FAST_CHARGE = 85,
+	XM_PROP_FG1_CURRENT_MAX = 86,
+	XM_PROP_FG1_VOL_MAX = 87,
+	XM_PROP_FG1_TSIM = 88,
+	XM_PROP_FG1_TAMBIENT = 89,
+	XM_PROP_FG1_TREMQ = 90,
+	XM_PROP_FG1_TFULLQ = 91,
+	XM_PROP_FG_UPDATE_TIME = 92,
+	XM_PROP_FAKE_CYCLE_COUNT = 93,
+	XM_PROP_LAST_NODE = 94,
+	XM_PROP_MAX = 105,
+};
+#else
 enum xm_property_id {
 	XM_PROP_RESISTANCE_ID,
 	XM_PROP_VERIFY_DIGEST,
@@ -258,6 +358,7 @@ enum xm_property_id {
 	XM_PROP_LAST_NODE,
 	XM_PROP_MAX,
 };
+#endif
 enum {
 	QTI_POWER_SUPPLY_USB_TYPE_HVDCP = 0x80,
 	QTI_POWER_SUPPLY_USB_TYPE_HVDCP_3,
@@ -450,6 +551,10 @@ struct battery_chg_dev {
 	bool				shutdown_delay_en;
 	struct delayed_work		xm_prop_change_work;
 	struct delayed_work		xm_charger_debug_work;
+#ifdef CONFIG_MACH_XIAOMI_STAR
+	bool				star_kicked;
+	struct delayed_work		star_kick_work;
+#endif
 	/* To track the driver initialization status */
 	bool				initialized;
 	spinlock_t			work_lock;
@@ -846,6 +951,9 @@ static void battery_chg_stop_work(struct battery_chg_dev *bcdev)
 	cancel_delayed_work_sync(&bcdev->usb_attach_work);
 	cancel_delayed_work_sync(&bcdev->xm_prop_change_work);
 	cancel_delayed_work_sync(&bcdev->xm_charger_debug_work);
+#ifdef CONFIG_MACH_XIAOMI_STAR
+	cancel_delayed_work_sync(&bcdev->star_kick_work);
+#endif
 }
 
 /* All public ONLINE reads use this state; firmware consumers retain the raw value. */
@@ -1187,6 +1295,26 @@ static void handle_message(struct battery_chg_dev *bcdev, void *data,
 		complete(&bcdev->ack);
 }
 
+#ifdef CONFIG_MACH_XIAOMI_STAR
+static void star_kick_work(struct work_struct *work)
+{
+	struct battery_chg_dev *bcdev = container_of(work,
+					struct battery_chg_dev, star_kick_work.work);
+	struct psy_state *usb = &bcdev->psy_list[PSY_TYPE_USB];
+	int rc;
+
+	rc = read_property_id(bcdev, usb, USB_ONLINE);
+	if (rc < 0 || !usb->prop[USB_ONLINE]) {
+		pr_info("star_unlock: no usb, skip\n");
+		return;
+	}
+
+	rc = write_property_id(bcdev, &bcdev->psy_list[PSY_TYPE_XM],
+			       XM_PROP_VDM_CMD_VERIFIED, 0);
+	pr_info("star_unlock: xm52=0 rc=%d\n", rc);
+}
+#endif
+
 static void battery_chg_update_usb_type_work(struct work_struct *work)
 {
 	struct battery_chg_dev *bcdev = container_of(work,
@@ -1210,6 +1338,19 @@ static void battery_chg_update_usb_type_work(struct work_struct *work)
 notify:
 	/* Capture the raw edge even if no userspace reader is polling online. */
 	read_property_id(bcdev, pst, USB_ONLINE);
+#ifdef CONFIG_MACH_XIAOMI_STAR
+	if (pst->prop[USB_ONLINE]) {
+		if (!bcdev->star_kicked &&
+		    pst->prop[USB_ADAP_TYPE] <= POWER_SUPPLY_USB_TYPE_SDP) {
+			bcdev->star_kicked = true;
+			battery_chg_queue_delayed_work(bcdev, &bcdev->star_kick_work,
+						       msecs_to_jiffies(1500));
+		}
+	} else {
+		bcdev->star_kicked = false;
+		cancel_delayed_work(&bcdev->star_kick_work);
+	}
+#endif
 	if (!IS_ERR_OR_NULL(pst->psy))
 		power_supply_changed(pst->psy);
 }
@@ -1387,29 +1528,43 @@ static int usb_psy_set_icl(struct battery_chg_dev *bcdev, u32 prop_id, int val)
 	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_USB];
 	u32 temp;
 	int rc;
+#ifdef CONFIG_MACH_XIAOMI_STAR
+	int i;
+#endif
 
 	rc = read_property_id(bcdev, pst, USB_ADAP_TYPE);
 	if (rc < 0) {
 		pr_err("Failed to read prop USB_ADAP_TYPE, rc=%d\n", rc);
 		return rc;
 	}
+#ifdef CONFIG_MACH_XIAOMI_STAR
+	if (pst->prop[USB_ADAP_TYPE] == POWER_SUPPLY_USB_TYPE_UNKNOWN)
+		return -EINVAL;
+#else
 	/* Stock allows ICL writes only for SDP and plain PD adapters. */
 	if (pst->prop[USB_ADAP_TYPE] != POWER_SUPPLY_USB_TYPE_SDP &&
 	    pst->prop[USB_ADAP_TYPE] != POWER_SUPPLY_USB_TYPE_PD)
 		return -EINVAL;
+#endif
 
-	/*
-	 * Input current limit (ICL) can be set by different clients. E.g. USB
-	 * driver can request for a current of 500/900 mA depending on the
-	 * port type. Also, clients like EUD driver can pass 0 or -22 to
-	 * suspend or unsuspend the input for its use case.
-	 */
-
-	temp = val;
-	if (val < 0)
-		temp = UINT_MAX;
+	temp = val < 0 ? UINT_MAX : val;
 
 	rc = write_property_id(bcdev, pst, prop_id, temp);
+#ifdef CONFIG_MACH_XIAOMI_STAR
+	if (rc < 0) {
+		pr_err("ICL %u uA failed rc=%d (adap=%u), retry\n",
+		       temp, rc, pst->prop[USB_ADAP_TYPE]);
+		for (i = 0; i < 5 && rc < 0; i++) {
+			msleep(200);
+			rc = write_property_id(bcdev, pst, prop_id, temp);
+			pr_info("ICL retry %d req=%u rc=%d\n", i, temp, rc);
+		}
+	}
+	bcdev->usb_icl_ua = temp;
+	pr_info("Set ICL to %u uA (adap=%u rc=%d)\n",
+		temp, pst->prop[USB_ADAP_TYPE], rc);
+	return 0;
+#else
 	if (rc < 0) {
 		pr_err("Failed to set ICL (%u uA) rc=%d\n", temp, rc);
 	} else {
@@ -1418,6 +1573,7 @@ static int usb_psy_set_icl(struct battery_chg_dev *bcdev, u32 prop_id, int val)
 	}
 
 	return rc;
+#endif
 }
 
 typedef enum {
@@ -1576,6 +1732,22 @@ static int usb_psy_set_prop(struct power_supply *psy,
 	case POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT:
 		rc = usb_psy_set_icl(bcdev, prop_id, pval->intval);
 		break;
+#ifdef CONFIG_MACH_XIAOMI_STAR
+	case POWER_SUPPLY_PROP_CURRENT_MAX:
+		rc = write_property_id(bcdev, pst, prop_id, pval->intval);
+		if (rc < 0)
+			pr_err("Failed to set USB CURR_MAX (%d), rc=%d\n", pval->intval, rc);
+		else
+			pr_info("USB CURR_MAX set to %d uA\n", pval->intval);
+		break;
+	case POWER_SUPPLY_PROP_VOLTAGE_MAX:
+		rc = write_property_id(bcdev, pst, prop_id, pval->intval);
+		if (rc < 0)
+			pr_err("Failed to set USB VOLT_MAX (%d), rc=%d\n", pval->intval, rc);
+		else
+			pr_info("USB VOLT_MAX set to %d uV\n", pval->intval);
+		break;
+#endif
 	default:
 		break;
 	}
@@ -1588,6 +1760,10 @@ static int usb_psy_prop_is_writeable(struct power_supply *psy,
 {
 	switch (prop) {
 	case POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT:
+#ifdef CONFIG_MACH_XIAOMI_STAR
+	case POWER_SUPPLY_PROP_CURRENT_MAX:
+	case POWER_SUPPLY_PROP_VOLTAGE_MAX:
+#endif
 		return 1;
 	default:
 		break;
@@ -4937,6 +5113,9 @@ static int battery_chg_probe(struct platform_device *pdev)
 	INIT_DELAYED_WORK(&bcdev->xm_prop_change_work, generate_xm_charge_uvent);
 	INIT_DELAYED_WORK(&bcdev->xm_charger_debug_work,
 			xm_charger_debug_info_print_work);
+#ifdef CONFIG_MACH_XIAOMI_STAR
+	INIT_DELAYED_WORK(&bcdev->star_kick_work, star_kick_work);
+#endif
 	atomic_set(&bcdev->state, PMIC_GLINK_STATE_UP);
 	bcdev->dev = dev;
 	client_data.id = MSG_OWNER_BC;

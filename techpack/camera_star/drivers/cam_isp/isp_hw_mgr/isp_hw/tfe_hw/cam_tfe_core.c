@@ -7,11 +7,13 @@
 #include <linux/slab.h>
 #include <linux/list.h>
 #include <linux/timer.h>
+#include <linux/timekeeping.h>
 #include <linux/ratelimit.h>
 #include <media/cam_tfe.h>
 #include "cam_cdm_util.h"
 #include "cam_tasklet_util.h"
 #include "cam_isp_hw_mgr_intf.h"
+#include "cam_isp_hw.h"
 #include "cam_tfe_soc.h"
 #include "cam_tfe_core.h"
 #include "cam_tfe_bus.h"
@@ -48,10 +50,10 @@ struct cam_tfe_top_priv {
 		axi_vote_control[CAM_TFE_TOP_IN_PORT_MAX];
 	uint32_t                          irq_prepared_mask[3];
 	void                            *tasklet_info;
-	struct timeval                    sof_ts;
-	struct timeval                    epoch_ts;
-	struct timeval                    eof_ts;
-	struct timeval                    error_ts;
+	struct cam_isp_timeval                    sof_ts;
+	struct cam_isp_timeval                    epoch_ts;
+	struct cam_isp_timeval                    eof_ts;
+	struct cam_isp_timeval                    error_ts;
 	uint32_t                          top_debug;
 };
 
@@ -175,11 +177,11 @@ int cam_tfe_get_hw_caps(void *hw_priv, void *get_hw_cap_args,
 
 void cam_tfe_get_timestamp(struct cam_isp_timestamp *time_stamp)
 {
-	struct timespec ts;
+	struct timespec64 ts;
 
-	ts = ktime_to_timespec(ktime_get_boottime());
-	time_stamp->mono_time.tv_sec    = ts.tv_sec;
-	time_stamp->mono_time.tv_usec   = ts.tv_nsec/1000;
+	ktime_get_boottime_ts64(&ts);
+	time_stamp->mono_time.tv_sec  = ts.tv_sec;
+	time_stamp->mono_time.tv_usec = ts.tv_nsec / 1000;
 }
 
 int cam_tfe_irq_config(void     *tfe_core_data,

@@ -4,9 +4,7 @@ TECHPACK?=y
 ifeq ($(CONFIG_MACH_XIAOMI_STAR), y)
 obj-y += camera_star/
 header-y += camera_star/include/uapi/
-endif
-
-ifeq ($(CONFIG_MACH_XIAOMI_VENUS), y)
+else ifeq ($(CONFIG_MACH_XIAOMI_VENUS), y)
 obj-y += camera_venus/
 header-y += camera_venus/include/uapi/
 endif

@@ -48,6 +48,7 @@ struct cam_gpio_res {
 	struct list_head dev_list;
 	unsigned int     gpio;
 	int              power_on_count;
+	bool             gpio_requested;
 };
 
 /**

@@ -339,8 +339,8 @@ struct hfi_cmd_pc_prep {
  * @size: packet size in bytes
  * @pkt_type: opcode of a packet
  * @num_prop: number of properties queried/set
- * @prop_data: array of property IDs being queried. size depends on num_prop
- *             array of property IDs and associated structure pairs in set
+ * @property_id: first property ID
+ * @payload: property values and any subsequent ID/value pairs
  * @HFI_CMD_SYS_GET_PROPERTY
  * @HFI_CMD_SYS_SET_PROPERTY
  */
@@ -348,7 +348,8 @@ struct hfi_cmd_prop {
 	uint32_t size;
 	uint32_t pkt_type;
 	uint32_t num_prop;
-	uint32_t prop_data[1];
+	uint32_t property_id;
+	uint32_t payload[];
 } __packed;
 
 /**

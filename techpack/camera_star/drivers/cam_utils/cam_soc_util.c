@@ -9,6 +9,7 @@
 #include <linux/slab.h>
 #include <linux/gpio.h>
 #include <linux/of_gpio.h>
+#include <linux/pinctrl/consumer.h>
 #include <linux/hwid.h>
 #include "cam_soc_util.h"
 #include "cam_debug_util.h"
@@ -326,7 +327,7 @@ int cam_soc_util_irq_enable(struct cam_hw_soc_info *soc_info)
 		return -ENODEV;
 	}
 
-	enable_irq(soc_info->irq_line->start);
+	enable_irq(soc_info->irq_line);
 
 	return 0;
 }
@@ -343,7 +344,7 @@ int cam_soc_util_irq_disable(struct cam_hw_soc_info *soc_info)
 		return -ENODEV;
 	}
 
-	disable_irq(soc_info->irq_line->start);
+	disable_irq(soc_info->irq_line);
 
 	return 0;
 }
@@ -979,7 +980,7 @@ static int cam_soc_util_get_dt_gpio_req_tbl(struct device_node *of_node,
 	if (!val_array)
 		return -ENOMEM;
 
-	gconf->cam_gpio_req_tbl = kcalloc(count, sizeof(struct gpio),
+	gconf->cam_gpio_req_tbl = kcalloc(count, sizeof(struct cam_gpio),
 		GFP_KERNEL);
 	if (!gconf->cam_gpio_req_tbl) {
 		rc = -ENOMEM;
@@ -1063,7 +1064,7 @@ static int cam_soc_util_get_gpio_info(struct cam_hw_soc_info *soc_info)
 		return -EINVAL;
 	}
 
-	gpio_array_size = of_gpio_count(of_node);
+	gpio_array_size = of_count_phandle_with_args(of_node, "gpios", "#gpio-cells");
 
 	if (gpio_array_size <= 0)
 		return 0;
@@ -1075,7 +1076,7 @@ static int cam_soc_util_get_gpio_info(struct cam_hw_soc_info *soc_info)
 		goto free_gpio_conf;
 
 	for (i = 0; i < gpio_array_size; i++) {
-		gpio_array[i] = of_get_gpio(of_node, i);
+		gpio_array[i] = of_get_named_gpio(of_node, "gpios", i);
 		CAM_DBG(CAM_UTIL, "gpio_array[%d] = %d", i, gpio_array[i]);
 	}
 
@@ -1091,7 +1092,7 @@ static int cam_soc_util_get_gpio_info(struct cam_hw_soc_info *soc_info)
 	}
 
 	gconf->cam_gpio_common_tbl = kcalloc(gpio_array_size,
-				sizeof(struct gpio), GFP_KERNEL);
+				sizeof(struct cam_gpio), GFP_KERNEL);
 	if (!gconf->cam_gpio_common_tbl) {
 		rc = -ENOMEM;
 		goto free_gpio_array;
@@ -1122,7 +1123,7 @@ static int cam_soc_util_request_gpio_table(
 	uint8_t size = 0;
 	struct cam_soc_gpio_data *gpio_conf =
 			soc_info->gpio_data;
-	struct gpio *gpio_tbl = NULL;
+	struct cam_gpio *gpio_tbl = NULL;
 
 
 	if (!gpio_conf) {
@@ -1150,17 +1151,16 @@ static int cam_soc_util_request_gpio_table(
 			rc = gpio_request_one(gpio_tbl[i].gpio,
 				gpio_tbl[i].flags, gpio_tbl[i].label);
 			if (rc) {
-				/*
-				 * After GPIO request fails, contine to
-				 * apply new gpios, outout a error message
-				 * for driver bringup debug
-				 */
-				CAM_ERR(CAM_UTIL, "gpio %d:%s request fails",
-					gpio_tbl[i].gpio, gpio_tbl[i].label);
+				CAM_ERR(CAM_UTIL, "GPIO %d (%s) request failed: %d",
+					gpio_tbl[i].gpio, gpio_tbl[i].label, rc);
+				while (i--)
+					gpio_free(gpio_tbl[i].gpio);
+				return rc;
 			}
 		}
 	} else {
-		gpio_free_array(gpio_tbl, size);
+		for (i = size; i > 0; i--)
+			gpio_free(gpio_tbl[i - 1].gpio);
 	}
 
 	return rc;
@@ -1302,14 +1302,10 @@ int cam_soc_util_get_dt_properties(struct cam_hw_soc_info *soc_info)
 			soc_info->dev_name);
 		rc = 0;
 	} else {
-		soc_info->irq_line =
-			platform_get_resource_byname(soc_info->pdev,
-			IORESOURCE_IRQ, soc_info->irq_name);
-		if (!soc_info->irq_line) {
-			CAM_ERR(CAM_UTIL, "no irq resource");
-			rc = -ENODEV;
+		rc = platform_get_irq_byname(soc_info->pdev, soc_info->irq_name);
+		if (rc < 0)
 			return rc;
-		}
+		soc_info->irq_line = rc;
 	}
 
 	rc = of_property_read_string_index(of_node, "compatible", 0,
@@ -1600,7 +1596,7 @@ int cam_soc_util_request_platform_resource(
 	}
 
 	if (soc_info->irq_line) {
-		rc = devm_request_irq(soc_info->dev, soc_info->irq_line->start,
+		rc = devm_request_irq(soc_info->dev, soc_info->irq_line,
 			handler, IRQF_TRIGGER_RISING,
 			soc_info->irq_name, irq_data);
 		if (rc) {
@@ -1608,7 +1604,7 @@ int cam_soc_util_request_platform_resource(
 			rc = -EBUSY;
 			goto put_regulator;
 		}
-		disable_irq(soc_info->irq_line->start);
+		disable_irq(soc_info->irq_line);
 		soc_info->irq_data = irq_data;
 	}
 
@@ -1650,9 +1646,9 @@ put_clk:
 	}
 
 	if (soc_info->irq_line) {
-		disable_irq(soc_info->irq_line->start);
+		disable_irq(soc_info->irq_line);
 		devm_free_irq(soc_info->dev,
-			soc_info->irq_line->start, irq_data);
+			soc_info->irq_line, irq_data);
 	}
 
 put_regulator:
@@ -1709,9 +1705,9 @@ int cam_soc_util_release_platform_resource(struct cam_hw_soc_info *soc_info)
 	}
 
 	if (soc_info->irq_line) {
-		disable_irq(soc_info->irq_line->start);
+		disable_irq(soc_info->irq_line);
 		devm_free_irq(soc_info->dev,
-			soc_info->irq_line->start, soc_info->irq_data);
+			soc_info->irq_line, soc_info->irq_data);
 	}
 
 	if (soc_info->pinctrl_info.pinctrl)

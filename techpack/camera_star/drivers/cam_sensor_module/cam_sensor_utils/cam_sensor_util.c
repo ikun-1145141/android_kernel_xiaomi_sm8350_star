@@ -5,6 +5,8 @@
  */
 
 #include <linux/kernel.h>
+#include <linux/pinctrl/consumer.h>
+#include <linux/vmalloc.h>
 #if IS_ENABLED(CONFIG_ISPV2_AL6021)
 #include <linux/ispv2_ioparam.h>
 #endif
@@ -1183,7 +1185,7 @@ int cam_sensor_util_request_gpio_table(
 	uint8_t size = 0;
 	struct cam_soc_gpio_data *gpio_conf =
 			soc_info->gpio_data;
-	struct gpio *gpio_tbl = NULL;
+	struct cam_gpio *gpio_tbl = NULL;
 
 	if (!gpio_conf) {
 		CAM_INFO(CAM_SENSOR, "No GPIO data");
@@ -1239,7 +1241,7 @@ bool cam_sensor_util_check_gpio_is_shared(
 	uint8_t size = 0;
 	struct cam_soc_gpio_data *gpio_conf =
 			soc_info->gpio_data;
-	struct gpio *gpio_tbl = NULL;
+	struct cam_gpio *gpio_tbl = NULL;
 
 	if (!gpio_conf) {
 		CAM_DBG(CAM_SENSOR, "No GPIO data");

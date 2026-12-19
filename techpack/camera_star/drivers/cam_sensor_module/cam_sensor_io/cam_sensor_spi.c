@@ -4,6 +4,7 @@
  */
 
 #include <linux/dma-contiguous.h>
+#include <linux/vmalloc.h>
 #include "cam_sensor_spi.h"
 #include "cam_debug_util.h"
 

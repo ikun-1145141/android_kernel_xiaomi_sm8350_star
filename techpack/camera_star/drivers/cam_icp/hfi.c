@@ -320,6 +320,7 @@ err:
 
 int hfi_cmd_ubwc_config(uint32_t *ubwc_cfg)
 {
+	int rc;
 	uint8_t *prop;
 	struct hfi_cmd_prop *dbg_prop;
 	uint32_t size = 0;
@@ -339,19 +340,19 @@ int hfi_cmd_ubwc_config(uint32_t *ubwc_cfg)
 	dbg_prop->size = size;
 	dbg_prop->pkt_type = HFI_CMD_SYS_SET_PROPERTY;
 	dbg_prop->num_prop = 1;
-	dbg_prop->prop_data[0] = HFI_PROP_SYS_UBWC_CFG;
-	dbg_prop->prop_data[1] = ubwc_cfg[0];
-	dbg_prop->prop_data[2] = ubwc_cfg[1];
+	dbg_prop->property_id = HFI_PROP_SYS_UBWC_CFG;
+	dbg_prop->payload[0] = ubwc_cfg[0];
+	dbg_prop->payload[1] = ubwc_cfg[1];
 
-	hfi_write_cmd(prop);
+	rc = hfi_write_cmd(prop);
 	kfree(prop);
-
-	return 0;
+	return rc;
 }
 
 int hfi_cmd_ubwc_config_ext(uint32_t *ubwc_ipe_cfg,
 	uint32_t *ubwc_bps_cfg)
 {
+	int rc;
 	uint8_t *prop;
 	struct hfi_cmd_prop *dbg_prop;
 	uint32_t size = 0;
@@ -372,21 +373,21 @@ int hfi_cmd_ubwc_config_ext(uint32_t *ubwc_ipe_cfg,
 	dbg_prop->size = size;
 	dbg_prop->pkt_type = HFI_CMD_SYS_SET_PROPERTY;
 	dbg_prop->num_prop = 1;
-	dbg_prop->prop_data[0] = HFI_PROPERTY_SYS_UBWC_CONFIG_EX;
-	dbg_prop->prop_data[1] = ubwc_bps_cfg[0];
-	dbg_prop->prop_data[2] = ubwc_bps_cfg[1];
-	dbg_prop->prop_data[3] = ubwc_ipe_cfg[0];
-	dbg_prop->prop_data[4] = ubwc_ipe_cfg[1];
+	dbg_prop->property_id = HFI_PROPERTY_SYS_UBWC_CONFIG_EX;
+	dbg_prop->payload[0] = ubwc_bps_cfg[0];
+	dbg_prop->payload[1] = ubwc_bps_cfg[1];
+	dbg_prop->payload[2] = ubwc_ipe_cfg[0];
+	dbg_prop->payload[3] = ubwc_ipe_cfg[1];
 
-	hfi_write_cmd(prop);
+	rc = hfi_write_cmd(prop);
 	kfree(prop);
-
-	return 0;
+	return rc;
 }
 
 
 int hfi_enable_ipe_bps_pc(bool enable, uint32_t core_info)
 {
+	int rc;
 	uint8_t *prop;
 	struct hfi_cmd_prop *dbg_prop;
 	uint32_t size = 0;
@@ -402,18 +403,18 @@ int hfi_enable_ipe_bps_pc(bool enable, uint32_t core_info)
 	dbg_prop->size = size;
 	dbg_prop->pkt_type = HFI_CMD_SYS_SET_PROPERTY;
 	dbg_prop->num_prop = 1;
-	dbg_prop->prop_data[0] = HFI_PROP_SYS_IPEBPS_PC;
-	dbg_prop->prop_data[1] = enable;
-	dbg_prop->prop_data[2] = core_info;
+	dbg_prop->property_id = HFI_PROP_SYS_IPEBPS_PC;
+	dbg_prop->payload[0] = enable;
+	dbg_prop->payload[1] = core_info;
 
-	hfi_write_cmd(prop);
+	rc = hfi_write_cmd(prop);
 	kfree(prop);
-
-	return 0;
+	return rc;
 }
 
 int hfi_set_debug_level(u64 icp_dbg_type, uint32_t lvl)
 {
+	int rc;
 	uint8_t *prop;
 	struct hfi_cmd_prop *dbg_prop;
 	uint32_t size = 0, val;
@@ -441,18 +442,17 @@ int hfi_set_debug_level(u64 icp_dbg_type, uint32_t lvl)
 	dbg_prop->size = size;
 	dbg_prop->pkt_type = HFI_CMD_SYS_SET_PROPERTY;
 	dbg_prop->num_prop = 1;
-	dbg_prop->prop_data[0] = HFI_PROP_SYS_DEBUG_CFG;
-	dbg_prop->prop_data[1] = lvl;
-	dbg_prop->prop_data[2] = icp_dbg_type;
-	hfi_write_cmd(prop);
-
+	dbg_prop->property_id = HFI_PROP_SYS_DEBUG_CFG;
+	dbg_prop->payload[0] = lvl;
+	dbg_prop->payload[1] = icp_dbg_type;
+	rc = hfi_write_cmd(prop);
 	kfree(prop);
-
-	return 0;
+	return rc;
 }
 
 int hfi_set_fw_dump_level(uint32_t lvl)
 {
+	int rc;
 	uint8_t *prop = NULL;
 	struct hfi_cmd_prop *fw_dump_level_switch_prop = NULL;
 	uint32_t size = 0;
@@ -468,23 +468,23 @@ int hfi_set_fw_dump_level(uint32_t lvl)
 	fw_dump_level_switch_prop->size = size;
 	fw_dump_level_switch_prop->pkt_type = HFI_CMD_SYS_SET_PROPERTY;
 	fw_dump_level_switch_prop->num_prop = 1;
-	fw_dump_level_switch_prop->prop_data[0] = HFI_PROP_SYS_FW_DUMP_CFG;
-	fw_dump_level_switch_prop->prop_data[1] = lvl;
+	fw_dump_level_switch_prop->property_id = HFI_PROP_SYS_FW_DUMP_CFG;
+	fw_dump_level_switch_prop->payload[0] = lvl;
 
 	CAM_DBG(CAM_HFI, "prop->size = %d\n"
 			 "prop->pkt_type = %d\n"
 			 "prop->num_prop = %d\n"
-			 "prop->prop_data[0] = %d\n"
-			 "prop->prop_data[1] = %d\n",
+			 "prop->property_id = %d\n"
+			 "prop->payload[0] = %d\n",
 			 fw_dump_level_switch_prop->size,
 			 fw_dump_level_switch_prop->pkt_type,
 			 fw_dump_level_switch_prop->num_prop,
-			 fw_dump_level_switch_prop->prop_data[0],
-			 fw_dump_level_switch_prop->prop_data[1]);
+			 fw_dump_level_switch_prop->property_id,
+			 fw_dump_level_switch_prop->payload[0]);
 
-	hfi_write_cmd(prop);
+	rc = hfi_write_cmd(prop);
 	kfree(prop);
-	return 0;
+	return rc;
 }
 
 void hfi_send_system_cmd(uint32_t type, uint64_t data, uint32_t size)
@@ -515,7 +515,7 @@ void hfi_send_system_cmd(uint32_t type, uint64_t data, uint32_t size)
 			prop.size = sizeof(struct hfi_cmd_prop);
 			prop.pkt_type = type;
 			prop.num_prop = 1;
-			prop.prop_data[0] = HFI_PROP_SYS_DEBUG_CFG;
+			prop.property_id = HFI_PROP_SYS_DEBUG_CFG;
 			hfi_write_cmd(&prop);
 		}
 	}
@@ -853,9 +853,9 @@ int cam_hfi_init(struct hfi_mem_info *hfi_mem, const struct hfi_ops *hfi_ops,
 			break;
 
 		if (status == ICP_INIT_RESP_FAILED) {
-			CAM_ERR(CAM_HFI, "ICP Init Failed. status = %u",
-				status);
-			CAM_ERR(CAM_HFI, "fw version : [%x]", fw_version);
+			CAM_ERR(CAM_HFI,
+				"ICP Init Failed. status %u fw version :[%x]",
+				status, fw_version);
 			goto regions_fail;
 		}
 		retry_cnt++;
@@ -863,18 +863,13 @@ int cam_hfi_init(struct hfi_mem_info *hfi_mem, const struct hfi_ops *hfi_ops,
 
 	if ((retry_cnt == HFI_MAX_POLL_TRY) &&
 		(status != ICP_INIT_RESP_SUCCESS)) {
-		CAM_ERR(CAM_HFI, "Reached Max retries. status = %u",
-				status);
-		CAM_ERR(CAM_HFI, "fw version : [%x]", fw_version);
-
-		status =
-			cam_io_r_mb(icp_base + HFI_REG_ICP_HOST_INIT_RESPONSE);
-		if (status != ICP_INIT_RESP_SUCCESS)
-			BUG();
+		CAM_ERR(CAM_HFI,
+			"Reached Max retries. status = %u fw version : [%x]",
+				status, fw_version);
 		goto regions_fail;
 	}
 
-	CAM_WARN(CAM_HFI, "fw version : [%x]", fw_version);
+	CAM_INFO(CAM_HFI, "fw version : [%x]", fw_version);
 
 	g_hfi->hfi_state = HFI_READY;
 	g_hfi->cmd_q_state = true;

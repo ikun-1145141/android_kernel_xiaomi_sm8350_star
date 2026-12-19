@@ -587,7 +587,7 @@ int cam_cpas_register_client(
 }
 EXPORT_SYMBOL(cam_cpas_register_client);
 
-int cam_cpas_subdev_cmd(struct cam_cpas_intf *cpas_intf,
+static int cam_cpas_subdev_cmd(struct cam_cpas_intf *cpas_intf,
 	struct cam_control *cmd)
 {
 	int rc = 0;
@@ -908,10 +908,9 @@ static int cam_cpas_dev_probe(struct platform_device *pdev)
 	return rc;
 }
 
-static int cam_cpas_dev_remove(struct platform_device *pdev)
+static void cam_cpas_dev_remove(struct platform_device *pdev)
 {
 	component_del(&pdev->dev, &cam_cpas_dev_component_ops);
-	return 0;
 }
 
 static const struct of_device_id cam_cpas_dt_match[] = {

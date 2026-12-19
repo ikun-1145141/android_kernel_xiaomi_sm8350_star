@@ -26,9 +26,14 @@
  * @vt_time:            AV Timer time
  * @ticks:              Qtimer ticks
  */
+struct cam_isp_timeval {
+	long                    tv_sec;
+	long                    tv_usec;
+};
+
 struct cam_isp_timestamp {
-	struct timeval          mono_time;
-	struct timeval          vt_time;
+	struct cam_isp_timeval   mono_time;
+	struct cam_isp_timeval   vt_time;
 	uint64_t                ticks;
 };
 

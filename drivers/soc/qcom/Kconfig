@@ -324,6 +324,14 @@ config MACH_XIAOMI_VENUS
 	help
 	  Enable device-specific integration for the Xiaomi Mi 11 (venus).
 
+config MACH_XIAOMI_STAR
+	bool "Xiaomi Mi 11 Ultra / Pro (star/mars) platform"
+	depends on MACH_XIAOMI && ARCH_LAHAINA
+	select MACH_XIAOMI_VENUS
+	help
+	  Enable device-specific integration for the Xiaomi Mi 11 Ultra / Pro
+	  (star/mars), inheriting common Xiaomi SM8350 Lahaina 6.18 BSP glue.
+
 config MINIDUMP_MAX_ENTRIES
 	int "Minidump Maximum num of entries"
 	default 200

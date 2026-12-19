@@ -6,6 +6,7 @@
 #ifndef _CAM_SOC_UTIL_H_
 #define _CAM_SOC_UTIL_H_
 
+#include "cam_gpio_compat.h"
 #include <linux/types.h>
 #include <linux/slab.h>
 #include <linux/clk.h>
@@ -111,9 +112,9 @@ struct cam_soc_pinctrl_info {
  * @cam_gpio_req_tbl_size:      It is size of requested gpios
  **/
 struct cam_soc_gpio_data {
-	struct gpio *cam_gpio_common_tbl;
+	struct cam_gpio *cam_gpio_common_tbl;
 	uint8_t cam_gpio_common_tbl_size;
-	struct gpio *cam_gpio_req_tbl;
+	struct cam_gpio *cam_gpio_req_tbl;
 	uint8_t cam_gpio_req_tbl_size;
 };
 
@@ -177,7 +178,7 @@ struct cam_hw_soc_info {
 	const char                     *dev_name;
 	const char                     *irq_name;
 	const char                     *label_name;
-	struct resource                *irq_line;
+	int                             irq_line;
 	void                           *irq_data;
 	const char                     *compatible;
 

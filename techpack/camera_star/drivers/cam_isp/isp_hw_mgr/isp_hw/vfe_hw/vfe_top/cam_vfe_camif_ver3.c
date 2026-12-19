@@ -60,10 +60,10 @@ struct cam_vfe_mux_camif_ver3_data {
 	uint32_t                           is_dual;
 	bool                               is_fe_enabled;
 	bool                               is_offline;
-	struct timeval                     sof_ts;
-	struct timeval                     epoch_ts;
-	struct timeval                     eof_ts;
-	struct timeval                     error_ts;
+	struct cam_isp_timeval                     sof_ts;
+	struct cam_isp_timeval                     epoch_ts;
+	struct cam_isp_timeval                     eof_ts;
+	struct cam_isp_timeval                     error_ts;
 };
 
 static int cam_vfe_camif_ver3_get_evt_payload(
