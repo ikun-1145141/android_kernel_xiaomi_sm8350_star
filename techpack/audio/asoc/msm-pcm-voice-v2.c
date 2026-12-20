@@ -285,7 +285,8 @@ static int msm_pcm_hw_params(struct snd_soc_component *soc_component,
 
 	pr_debug("%s: Voice\n", __func__);
 
-	snd_pcm_set_runtime_buffer(substream, &substream->dma_buffer);
+	if (!substream->managed_buffer_alloc)
+		snd_pcm_set_runtime_buffer(substream, &substream->dma_buffer);
 
 	return 0;
 }

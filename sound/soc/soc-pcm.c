@@ -3075,9 +3075,14 @@ int soc_new_pcm(struct snd_soc_pcm_runtime *rtd)
 		return ret;
 #ifdef CONFIG_AUDIO_QGKI
 	/* Hostless DSP routes expose a control PCM with a userspace mmap area. */
-	if (rtd->dai_link->no_host_mode)
+	if (rtd->dai_link->no_host_mode) {
+		if (pcm->streams[SNDRV_PCM_STREAM_PLAYBACK].substream)
+			pcm->streams[SNDRV_PCM_STREAM_PLAYBACK].substream->hw_no_buffer = 1;
+		if (pcm->streams[SNDRV_PCM_STREAM_CAPTURE].substream)
+			pcm->streams[SNDRV_PCM_STREAM_CAPTURE].substream->hw_no_buffer = 1;
 		ret = snd_pcm_set_managed_buffer_all(pcm, SNDRV_DMA_TYPE_CONTINUOUS,
 				NULL, 0, no_host_hardware.buffer_bytes_max);
+	}
 #endif
 out:
 	dev_dbg(rtd->card->dev, "%s <-> %s mapping ok\n",

@@ -1490,6 +1490,9 @@ static int cs35l41_is_speaker_in_handset(struct snd_pcm_substream *substream,
 			rcv_dai = snd_soc_rtd_to_codec(rtd, i);
 	}
 
+	if (!rcv_dai)
+		return 0;
+
 	/* Check the tuning on RCV amp */
 	cs35l41 = snd_soc_component_get_drvdata(rcv_dai->component);
 	fw_name = cs35l41->fast_switch_names[cs35l41->fast_switch_file_idx];
@@ -2282,6 +2285,7 @@ static struct snd_soc_component_driver soc_component_dev_cs35l41 = {
 	.controls = cs35l41_aud_controls,
 	.num_controls = ARRAY_SIZE(cs35l41_aud_controls),
 	.set_sysclk = cs35l41_component_set_sysclk,
+	.legacy_dai_naming = 1,
 };
 
 

@@ -649,7 +649,7 @@ static int glink_pkt_init_rpmsg(struct glink_pkt_device *gpdev)
 	struct rpmsg_device_id *match;
 	char *drv_name;
 
-	match = devm_kzalloc(dev, sizeof(*match), GFP_KERNEL);
+	match = devm_kcalloc(dev, 2, sizeof(*match), GFP_KERNEL);
 	if (!match)
 		return -ENOMEM;
 	strscpy(match->name, gpdev->ch_name, RPMSG_NAME_SIZE);

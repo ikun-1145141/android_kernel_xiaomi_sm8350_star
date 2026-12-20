@@ -1452,8 +1452,11 @@ static int snd_pcm_pre_start(struct snd_pcm_substream *substream,
 		return -EBADFD;
 	if (atomic_read(&runtime->buffer_accessing) < 0)
 		return -EBADFD; /* during hw_params, hw_free or prepare */
-	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK &&
-	    !snd_pcm_playback_data(substream))
+	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK
+#ifdef CONFIG_AUDIO_QGKI
+	    && !substream->hw_no_buffer
+#endif
+	    && !snd_pcm_playback_data(substream))
 		return -EPIPE;
 	runtime->trigger_tstamp_latched = false;
 	runtime->trigger_master = substream;

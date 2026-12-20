@@ -135,7 +135,9 @@ fi
     --enable ZRAM_BACKEND_LZ4 \
     --enable ZRAM_DEF_COMP_LZ4 \
     --disable ZRAM_DEF_COMP_LZORLE \
-    --set-str ZRAM_DEF_COMP "lz4"
+    --set-str ZRAM_DEF_COMP "lz4" \
+    --set-str EXTRA_FIRMWARE "" \
+    --set-str EXTRA_FIRMWARE_DIR ""
 
 make "${args[@]}" olddefconfig
 
@@ -171,6 +173,7 @@ expected = {
     'CONFIG_USB_DWC3_MSM': 'y',
     'CONFIG_ZRAM_BACKEND_LZ4': 'y',
     'CONFIG_ZRAM_DEF_COMP': '"lz4"',
+    'CONFIG_EXTRA_FIRMWARE': '""',
     'CONFIG_LOCALVERSION': want_lv,
     'CONFIG_LOCALVERSION_AUTO': 'n',
     # GKI 6.18 Official LKM ABI invariants (SukiSU / ReSukiSU / KernelSU LKM)
