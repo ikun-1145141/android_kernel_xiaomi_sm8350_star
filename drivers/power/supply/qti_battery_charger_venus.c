@@ -64,7 +64,7 @@
 #define WLS_FW_UPDATE_TIME_MS		1000
 #define WLS_FW_BUF_SIZE			128
 #define DEFAULT_RESTRICT_FCC_UA		1000000
-#define XM_CHARGE_UEVENT_COUNT		9
+#define XM_CHARGE_UEVENT_COUNT		10
 #define MAX_UEVENT_LENGTH		50
 
 #define BATTERY_DIGEST_LEN 32
@@ -87,6 +87,7 @@ enum uvdm_state {
 	USBPD_UVDM_AUTHENTICATION,
 	USBPD_UVDM_VERIFIED,
 	USBPD_UVDM_REMOVE_COMPENSATION,
+	USBPD_UVDM_REVERSE_AUTHEN,
 	USBPD_UVDM_CONNECT,
 };
 
@@ -160,6 +161,8 @@ enum wireless_property_id {
 	WLS_BOOST_EN,
 	WLS_FW_VER,
 	WLS_TX_ADAPTER,
+	WLS_REGISTER,
+	WLS_INPUT_CURR,
 	WLS_PROP_MAX,
 };
 
@@ -551,10 +554,7 @@ struct battery_chg_dev {
 	bool				shutdown_delay_en;
 	struct delayed_work		xm_prop_change_work;
 	struct delayed_work		xm_charger_debug_work;
-#ifdef CONFIG_MACH_XIAOMI_STAR
-	bool				star_kicked;
-	struct delayed_work		star_kick_work;
-#endif
+	struct thermal_cooling_device	*tcd;
 	/* To track the driver initialization status */
 	bool				initialized;
 	spinlock_t			work_lock;
@@ -751,7 +751,8 @@ static int read_ss_auth_property_id(struct battery_chg_dev *bcdev,
 	req_msg.hdr.type = MSG_TYPE_REQ_RESP;
 	req_msg.hdr.opcode = pst->opcode_get;
 
-	pr_debug("psy: %s prop_id: %u\n", pst->psy->desc->name,
+	pr_debug("psy: %s prop_id: %u\n",
+		pst->psy ? pst->psy->desc->name : "xm",
 		req_msg.property_id);
 
 	return battery_chg_write(bcdev, &req_msg, sizeof(req_msg));
@@ -785,7 +786,8 @@ static int read_verify_digest_property_id(struct battery_chg_dev *bcdev,
 	req_msg.hdr.opcode = pst->opcode_get;
 	req_msg.slave_fg = bcdev->slave_fg_verify_flag;
 
-	pr_debug("psy: %s prop_id: %u\n", pst->psy->desc->name,
+	pr_debug("psy: %s prop_id: %u\n",
+		pst->psy ? pst->psy->desc->name : "xm",
 		req_msg.property_id);
 
 	return battery_chg_write(bcdev, &req_msg, sizeof(req_msg));
@@ -823,7 +825,8 @@ static int show_wls_fw_property_id(struct battery_chg_dev *bcdev,
 	req_msg.hdr.type = MSG_TYPE_REQ_RESP;
 	req_msg.hdr.opcode = pst->opcode_get;
 
-	pr_debug("psy: %s prop_id: %u\n", pst->psy->desc->name,
+	pr_debug("psy: %s prop_id: %u\n",
+		pst->psy ? pst->psy->desc->name : "xm",
 		req_msg.property_id);
 
 	return battery_chg_write(bcdev, &req_msg, sizeof(req_msg));
@@ -878,7 +881,8 @@ static int read_property_id(struct battery_chg_dev *bcdev,
 	req_msg.hdr.type = MSG_TYPE_REQ_RESP;
 	req_msg.hdr.opcode = pst->opcode_get;
 
-	pr_debug("psy: %s prop_id: %u\n", pst->psy->desc->name,
+	pr_debug("psy: %s prop_id: %u\n",
+		pst->psy ? pst->psy->desc->name : "xm",
 		req_msg.property_id);
 
 	return battery_chg_write(bcdev, &req_msg, sizeof(req_msg));
@@ -951,9 +955,6 @@ static void battery_chg_stop_work(struct battery_chg_dev *bcdev)
 	cancel_delayed_work_sync(&bcdev->usb_attach_work);
 	cancel_delayed_work_sync(&bcdev->xm_prop_change_work);
 	cancel_delayed_work_sync(&bcdev->xm_charger_debug_work);
-#ifdef CONFIG_MACH_XIAOMI_STAR
-	cancel_delayed_work_sync(&bcdev->star_kick_work);
-#endif
 }
 
 /* All public ONLINE reads use this state; firmware consumers retain the raw value. */
@@ -1159,7 +1160,8 @@ static void handle_message(struct battery_chg_dev *bcdev, void *data,
 		/* Handle model response uniquely as it's a string */
 		if (pst->model && len == sizeof(*model_resp_msg)) {
 			memcpy(pst->model, model_resp_msg->model, MAX_STR_LEN);
-			if (!strncmp(model_resp_msg->model, "k2_4600mah", MAX_STR_LEN))
+			if (!strncmp(model_resp_msg->model, "k2_4600mah", MAX_STR_LEN) ||
+			    !strncmp(model_resp_msg->model, "k1_5000mah", MAX_STR_LEN))
 				WRITE_ONCE(bcdev->time_format, BATTERY_TIME_BQ_MINUTES);
 			else
 				WRITE_ONCE(bcdev->time_format, BATTERY_TIME_NATIVE);
@@ -1295,26 +1297,6 @@ static void handle_message(struct battery_chg_dev *bcdev, void *data,
 		complete(&bcdev->ack);
 }
 
-#ifdef CONFIG_MACH_XIAOMI_STAR
-static void star_kick_work(struct work_struct *work)
-{
-	struct battery_chg_dev *bcdev = container_of(work,
-					struct battery_chg_dev, star_kick_work.work);
-	struct psy_state *usb = &bcdev->psy_list[PSY_TYPE_USB];
-	int rc;
-
-	rc = read_property_id(bcdev, usb, USB_ONLINE);
-	if (rc < 0 || !usb->prop[USB_ONLINE]) {
-		pr_info("star_unlock: no usb, skip\n");
-		return;
-	}
-
-	rc = write_property_id(bcdev, &bcdev->psy_list[PSY_TYPE_XM],
-			       XM_PROP_VDM_CMD_VERIFIED, 0);
-	pr_info("star_unlock: xm52=0 rc=%d\n", rc);
-}
-#endif
-
 static void battery_chg_update_usb_type_work(struct work_struct *work)
 {
 	struct battery_chg_dev *bcdev = container_of(work,
@@ -1338,19 +1320,6 @@ static void battery_chg_update_usb_type_work(struct work_struct *work)
 notify:
 	/* Capture the raw edge even if no userspace reader is polling online. */
 	read_property_id(bcdev, pst, USB_ONLINE);
-#ifdef CONFIG_MACH_XIAOMI_STAR
-	if (pst->prop[USB_ONLINE]) {
-		if (!bcdev->star_kicked &&
-		    pst->prop[USB_ADAP_TYPE] <= POWER_SUPPLY_USB_TYPE_SDP) {
-			bcdev->star_kicked = true;
-			battery_chg_queue_delayed_work(bcdev, &bcdev->star_kick_work,
-						       msecs_to_jiffies(1500));
-		}
-	} else {
-		bcdev->star_kicked = false;
-		cancel_delayed_work(&bcdev->star_kick_work);
-	}
-#endif
 	if (!IS_ERR_OR_NULL(pst->psy))
 		power_supply_changed(pst->psy);
 }
@@ -1528,43 +1497,21 @@ static int usb_psy_set_icl(struct battery_chg_dev *bcdev, u32 prop_id, int val)
 	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_USB];
 	u32 temp;
 	int rc;
-#ifdef CONFIG_MACH_XIAOMI_STAR
-	int i;
-#endif
 
 	rc = read_property_id(bcdev, pst, USB_ADAP_TYPE);
 	if (rc < 0) {
 		pr_err("Failed to read prop USB_ADAP_TYPE, rc=%d\n", rc);
 		return rc;
 	}
-#ifdef CONFIG_MACH_XIAOMI_STAR
-	if (pst->prop[USB_ADAP_TYPE] == POWER_SUPPLY_USB_TYPE_UNKNOWN)
-		return -EINVAL;
-#else
+
 	/* Stock allows ICL writes only for SDP and plain PD adapters. */
 	if (pst->prop[USB_ADAP_TYPE] != POWER_SUPPLY_USB_TYPE_SDP &&
 	    pst->prop[USB_ADAP_TYPE] != POWER_SUPPLY_USB_TYPE_PD)
 		return -EINVAL;
-#endif
 
 	temp = val < 0 ? UINT_MAX : val;
 
 	rc = write_property_id(bcdev, pst, prop_id, temp);
-#ifdef CONFIG_MACH_XIAOMI_STAR
-	if (rc < 0) {
-		pr_err("ICL %u uA failed rc=%d (adap=%u), retry\n",
-		       temp, rc, pst->prop[USB_ADAP_TYPE]);
-		for (i = 0; i < 5 && rc < 0; i++) {
-			msleep(200);
-			rc = write_property_id(bcdev, pst, prop_id, temp);
-			pr_info("ICL retry %d req=%u rc=%d\n", i, temp, rc);
-		}
-	}
-	bcdev->usb_icl_ua = temp;
-	pr_info("Set ICL to %u uA (adap=%u rc=%d)\n",
-		temp, pst->prop[USB_ADAP_TYPE], rc);
-	return 0;
-#else
 	if (rc < 0) {
 		pr_err("Failed to set ICL (%u uA) rc=%d\n", temp, rc);
 	} else {
@@ -1573,7 +1520,6 @@ static int usb_psy_set_icl(struct battery_chg_dev *bcdev, u32 prop_id, int val)
 	}
 
 	return rc;
-#endif
 }
 
 typedef enum {
@@ -1603,6 +1549,16 @@ struct quick_charge adapter_cap[11] = {
 	{0, 0},
 };
 
+/*
+ * SM8350 ADSP charger firmware uses Linux 5.4 POWER_SUPPLY_HEALTH_* values,
+ * before POWER_SUPPLY_HEALTH_UNDERVOLTAGE (5) was inserted in Linux 6.x.
+ */
+static u32 translate_adsp_health_to_linux6(u32 adsp_health)
+{
+	return adsp_health >= POWER_SUPPLY_HEALTH_UNDERVOLTAGE ?
+		adsp_health + 1 : adsp_health;
+}
+
 /* Reconstructed from qti_battery_charger_main_venus.ko in the stock vendor. */
 static int get_quick_charge_type(struct battery_chg_dev *bcdev)
 {
@@ -1615,8 +1571,11 @@ static int get_quick_charge_type(struct battery_chg_dev *bcdev)
 	rc = read_property_id(bcdev, batt, BATT_HEALTH);
 	if (rc < 0)
 		return rc;
-	health = batt->prop[BATT_HEALTH];
+	health = translate_adsp_health_to_linux6(batt->prop[BATT_HEALTH]);
 	if (health == POWER_SUPPLY_HEALTH_COLD ||
+	    health == POWER_SUPPLY_HEALTH_WARM ||
+	    health == POWER_SUPPLY_HEALTH_OVERHEAT ||
+	    health == POWER_SUPPLY_HEALTH_OVERVOLTAGE ||
 	    health == POWER_SUPPLY_HEALTH_HOT)
 		return QUICK_CHARGE_NORMAL;
 
@@ -1707,10 +1666,15 @@ static int usb_psy_get_prop(struct power_supply *psy,
 		return rc;
 
 	pval->intval = pst->prop[prop_id];
-	if (prop == POWER_SUPPLY_PROP_ONLINE)
+	if (prop == POWER_SUPPLY_PROP_ONLINE) {
+#ifdef CONFIG_MACH_XIAOMI_STAR
+		pval->intval = pst->prop[prop_id];
+#else
 		pval->intval = READ_ONCE(bcdev->usb_state) == VENUS_USB_ONLINE;
-	else if (prop == POWER_SUPPLY_PROP_USB_TYPE)
+#endif
+	} else if (prop == POWER_SUPPLY_PROP_USB_TYPE) {
 		pval->intval = venus_usb_type(pval->intval);
+	}
 	if (prop == POWER_SUPPLY_PROP_TEMP)
 		pval->intval = DIV_ROUND_CLOSEST((int)pval->intval, 10);
 	return 0;
@@ -1732,22 +1696,6 @@ static int usb_psy_set_prop(struct power_supply *psy,
 	case POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT:
 		rc = usb_psy_set_icl(bcdev, prop_id, pval->intval);
 		break;
-#ifdef CONFIG_MACH_XIAOMI_STAR
-	case POWER_SUPPLY_PROP_CURRENT_MAX:
-		rc = write_property_id(bcdev, pst, prop_id, pval->intval);
-		if (rc < 0)
-			pr_err("Failed to set USB CURR_MAX (%d), rc=%d\n", pval->intval, rc);
-		else
-			pr_info("USB CURR_MAX set to %d uA\n", pval->intval);
-		break;
-	case POWER_SUPPLY_PROP_VOLTAGE_MAX:
-		rc = write_property_id(bcdev, pst, prop_id, pval->intval);
-		if (rc < 0)
-			pr_err("Failed to set USB VOLT_MAX (%d), rc=%d\n", pval->intval, rc);
-		else
-			pr_info("USB VOLT_MAX set to %d uV\n", pval->intval);
-		break;
-#endif
 	default:
 		break;
 	}
@@ -1760,10 +1708,6 @@ static int usb_psy_prop_is_writeable(struct power_supply *psy,
 {
 	switch (prop) {
 	case POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT:
-#ifdef CONFIG_MACH_XIAOMI_STAR
-	case POWER_SUPPLY_PROP_CURRENT_MAX:
-	case POWER_SUPPLY_PROP_VOLTAGE_MAX:
-#endif
 		return 1;
 	default:
 		break;
@@ -1875,6 +1819,38 @@ static int battery_psy_set_charge_current(struct battery_chg_dev *bcdev,
 	return rc;
 }
 
+static int battery_psy_tcd_get_max_state(struct thermal_cooling_device *tcd,
+					 unsigned long *state)
+{
+	struct battery_chg_dev *bcdev = tcd->devdata;
+
+	*state = bcdev->num_thermal_levels > 0 ? bcdev->num_thermal_levels : 0;
+	return 0;
+}
+
+static int battery_psy_tcd_get_cur_state(struct thermal_cooling_device *tcd,
+					 unsigned long *state)
+{
+	struct battery_chg_dev *bcdev = tcd->devdata;
+
+	*state = bcdev->curr_thermal_level;
+	return 0;
+}
+
+static int battery_psy_tcd_set_cur_state(struct thermal_cooling_device *tcd,
+					 unsigned long state)
+{
+	struct battery_chg_dev *bcdev = tcd->devdata;
+
+	return battery_psy_set_charge_current(bcdev, (int)state);
+}
+
+static const struct thermal_cooling_device_ops battery_psy_tcd_ops = {
+	.get_max_state = battery_psy_tcd_get_max_state,
+	.get_cur_state = battery_psy_tcd_get_cur_state,
+	.set_cur_state = battery_psy_tcd_set_cur_state,
+};
+
 static int battery_psy_get_prop(struct power_supply *psy,
 		enum power_supply_property prop,
 		union power_supply_propval *pval)
@@ -1886,6 +1862,14 @@ static int battery_psy_get_prop(struct power_supply *psy,
 	int prop_id, rc;
 
 	pval->intval = -ENODATA;
+
+	/*
+	 * The prop id of TIME_TO_FULL_NOW and TIME_TO_FULL_AVG is same.
+	 * So, map the prop id of TIME_TO_FULL_AVG for TIME_TO_FULL_NOW.
+	 */
+	if (prop == POWER_SUPPLY_PROP_TIME_TO_FULL_NOW)
+		prop = POWER_SUPPLY_PROP_TIME_TO_FULL_AVG;
+
 	prop_id = get_property_id(pst, prop);
 	if (prop_id < 0)
 		return prop_id;
@@ -1896,6 +1880,9 @@ static int battery_psy_get_prop(struct power_supply *psy,
 	switch (prop) {
 	case POWER_SUPPLY_PROP_MODEL_NAME:
 		pval->strval = pst->model;
+		break;
+	case POWER_SUPPLY_PROP_HEALTH:
+		pval->intval = translate_adsp_health_to_linux6(pst->prop[prop_id]);
 		break;
 	case POWER_SUPPLY_PROP_CAPACITY:
 		/* The remote fuel gauge owns SOC, including its stock algorithm. */
@@ -1999,6 +1986,7 @@ static enum power_supply_property battery_props[] = {
 	POWER_SUPPLY_PROP_CHARGE_FULL,
 	POWER_SUPPLY_PROP_MODEL_NAME,
 	POWER_SUPPLY_PROP_TIME_TO_FULL_AVG,
+	POWER_SUPPLY_PROP_TIME_TO_FULL_NOW,
 	POWER_SUPPLY_PROP_TIME_TO_EMPTY_AVG,
 	POWER_SUPPLY_PROP_POWER_NOW,
 	POWER_SUPPLY_PROP_POWER_AVG,
@@ -2315,6 +2303,48 @@ static ssize_t wireless_fw_crc_store(const struct class *c,
 }
 static CLASS_ATTR_WO(wireless_fw_crc);
 
+static ssize_t wireless_register_store(const struct class *c,
+					const struct class_attribute *attr,
+					const char *buf, size_t count)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+	u32 val = 0;
+	u8 reg_val;
+	u16 reg_addr;
+	size_t len;
+	char *p, *token;
+	char kbuf[50];
+	int rc;
+
+	pr_info("wireless_register_store: buf is %s\n", buf);
+
+	len = min(count, sizeof(kbuf) - 1);
+	memcpy(kbuf, buf, len);
+	kbuf[len] = '\0';
+	p = kbuf;
+
+	token = strsep(&p, " ");
+	if (!token || !p)
+		return -EINVAL;
+
+	if (kstrtou16(token, 0, &reg_addr) || !reg_addr)
+		return -EINVAL;
+
+	if (kstrtou8(p, 0, &reg_val))
+		return -EINVAL;
+
+	val = reg_val | (reg_addr << 8);
+
+	rc = write_property_id(bcdev, &bcdev->psy_list[PSY_TYPE_WLS],
+				WLS_REGISTER, val);
+	if (rc < 0)
+		return rc;
+
+	return count;
+}
+static CLASS_ATTR_WO(wireless_register);
+
 static ssize_t wireless_fw_version_show(const struct class *c,
 					const struct class_attribute *attr,
 					char *buf)
@@ -2545,6 +2575,42 @@ static ssize_t wireless_boost_en_show(const struct class *c,
 	return scnprintf(buf, PAGE_SIZE, "%d\n", pst->prop[WLS_BOOST_EN]);
 }
 static CLASS_ATTR_RW(wireless_boost_en);
+
+static ssize_t wireless_input_curr_store(const struct class *c,
+					const struct class_attribute *attr,
+					const char *buf, size_t count)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+	int rc;
+	u32 val;
+
+	if (kstrtou32(buf, 0, &val))
+		return -EINVAL;
+
+	rc = write_property_id(bcdev, &bcdev->psy_list[PSY_TYPE_WLS],
+				WLS_INPUT_CURR, val);
+	if (rc < 0)
+		return rc;
+
+	return count;
+}
+
+static ssize_t wireless_input_curr_show(const struct class *c,
+					const struct class_attribute *attr, char *buf)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_WLS];
+	int rc;
+
+	rc = read_property_id(bcdev, pst, WLS_INPUT_CURR);
+	if (rc < 0)
+		return rc;
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", pst->prop[WLS_INPUT_CURR]);
+}
+static CLASS_ATTR_RW(wireless_input_curr);
 
 static ssize_t wireless_chip_fw_store(const struct class *c,
 					const struct class_attribute *attr,
@@ -2792,10 +2858,18 @@ static ssize_t verify_digest_store(const struct class *c,
 	u8 random[32] = {0};
 	char kbuf[70] = {0};
 	int rc;
-	int i;
+	unsigned int i;
+	size_t len;
 
-	memset(kbuf, 0, sizeof(kbuf));
-	strncpy(kbuf, buf, count - 1);
+	if (!count)
+		return -EINVAL;
+
+	len = min(count, sizeof(kbuf) - 1);
+	memcpy(kbuf, buf, len);
+	kbuf[len] = '\0';
+	if (len > 0 && kbuf[len - 1] == '\n')
+		kbuf[len - 1] = '\0';
+
 	StringToHex(kbuf, random, &i);
 	pr_err("verify_digest_store :%s \n", random);
 
@@ -3408,6 +3482,24 @@ static ssize_t bq2597x_slave_bus_current_show(const struct class *c,
 }
 static CLASS_ATTR_RO(bq2597x_slave_bus_current);
 
+#ifdef CONFIG_MACH_XIAOMI_STAR
+static ssize_t bq2597x_bus_delta_show(const struct class *c,
+					const struct class_attribute *attr, char *buf)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_XM];
+	int rc;
+
+	rc = read_property_id(bcdev, pst, XM_PROP_BQ2597X_BUS_DELTA);
+	if (rc < 0)
+		return rc;
+
+	return scnprintf(buf, PAGE_SIZE, "%u\n", pst->prop[XM_PROP_BQ2597X_BUS_DELTA]);
+}
+static CLASS_ATTR_RO(bq2597x_bus_delta);
+#endif
+
 static ssize_t bq2597x_bus_voltage_show(const struct class *c,
 					const struct class_attribute *attr, char *buf)
 {
@@ -3470,6 +3562,82 @@ static ssize_t bq2597x_battery_voltage_show(const struct class *c,
 	return scnprintf(buf, PAGE_SIZE, "%u\n", pst->prop[XM_PROP_BQ2597X_BATTERY_VOLTAGE]);
 }
 static CLASS_ATTR_RO(bq2597x_battery_voltage);
+
+#ifdef CONFIG_MACH_XIAOMI_STAR
+static ssize_t cool_mode_store(const struct class *c,
+					const struct class_attribute *attr,
+					const char *buf, size_t count)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+	int rc;
+	int val;
+
+	if (kstrtoint(buf, 10, &val))
+		return -EINVAL;
+
+	rc = write_property_id(bcdev, &bcdev->psy_list[PSY_TYPE_XM],
+				XM_PROP_COOL_MODE, val);
+	if (rc < 0)
+		return rc;
+
+	return count;
+}
+
+static ssize_t cool_mode_show(const struct class *c,
+					const struct class_attribute *attr, char *buf)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_XM];
+	int rc;
+
+	rc = read_property_id(bcdev, pst, XM_PROP_COOL_MODE);
+	if (rc < 0)
+		return rc;
+
+	return scnprintf(buf, PAGE_SIZE, "%u\n", pst->prop[XM_PROP_COOL_MODE]);
+}
+static CLASS_ATTR_RW(cool_mode);
+#endif
+#endif
+
+#ifdef CONFIG_MACH_XIAOMI_STAR
+static ssize_t bt_transfer_start_store(const struct class *c,
+					const struct class_attribute *attr,
+					const char *buf, size_t count)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+	int rc;
+	int val;
+
+	if (kstrtoint(buf, 10, &val))
+		return -EINVAL;
+
+	rc = write_property_id(bcdev, &bcdev->psy_list[PSY_TYPE_XM],
+				XM_PROP_BT_TRANSFER_START, val);
+	if (rc < 0)
+		return rc;
+
+	return count;
+}
+
+static ssize_t bt_transfer_start_show(const struct class *c,
+					const struct class_attribute *attr, char *buf)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_XM];
+	int rc;
+
+	rc = read_property_id(bcdev, pst, XM_PROP_BT_TRANSFER_START);
+	if (rc < 0)
+		return rc;
+
+	return scnprintf(buf, PAGE_SIZE, "%u\n", pst->prop[XM_PROP_BT_TRANSFER_START]);
+}
+static CLASS_ATTR_RW(bt_transfer_start);
 #endif
 
 static ssize_t master_smb1396_online_show(const struct class *c,
@@ -3867,6 +4035,60 @@ static ssize_t reverse_chg_state_show(const struct class *c,
 }
 static CLASS_ATTR_RO(reverse_chg_state);
 
+#ifdef CONFIG_MACH_XIAOMI_STAR
+static ssize_t wls_fw_state_show(const struct class *c,
+					const struct class_attribute *attr, char *buf)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_XM];
+	int rc;
+
+	rc = read_property_id(bcdev, pst, XM_PROP_WLS_FW_STATE);
+	if (rc < 0)
+		return rc;
+
+	return scnprintf(buf, PAGE_SIZE, "%u", pst->prop[XM_PROP_WLS_FW_STATE]);
+}
+static CLASS_ATTR_RO(wls_fw_state);
+
+static ssize_t wls_tx_speed_store(const struct class *c,
+					const struct class_attribute *attr,
+					const char *buf, size_t count)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+	int rc;
+	int val;
+
+	if (kstrtoint(buf, 10, &val))
+		return -EINVAL;
+
+	rc = write_property_id(bcdev, &bcdev->psy_list[PSY_TYPE_XM],
+				XM_PROP_WLS_TX_SPEED, val);
+	if (rc < 0)
+		return rc;
+
+	return count;
+}
+
+static ssize_t wls_tx_speed_show(const struct class *c,
+					const struct class_attribute *attr, char *buf)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_XM];
+	int rc;
+
+	rc = read_property_id(bcdev, pst, XM_PROP_WLS_TX_SPEED);
+	if (rc < 0)
+		return rc;
+
+	return scnprintf(buf, PAGE_SIZE, "%u", pst->prop[XM_PROP_WLS_TX_SPEED]);
+}
+static CLASS_ATTR_RW(wls_tx_speed);
+#endif
+
 static ssize_t wls_car_adapter_show(const struct class *c,
 					const struct class_attribute *attr, char *buf)
 {
@@ -4005,23 +4227,30 @@ static ssize_t power_max_show(const struct class *c,
 		return scnprintf(buf, PAGE_SIZE, "%u",
 				xm_pst->prop[XM_PROP_APDO_MAX]);
 	}
-	pr_err("tx_adapter:%d\n", xm_pst->prop[XM_PROP_TX_ADAPTER]);
 #if defined(CONFIG_MI_WIRELESS)
-	switch(xm_pst->prop[XM_PROP_TX_ADAPTER])
-	{
-		case ADAPTER_XIAOMI_PD_50W:
-		case ADAPTER_XIAOMI_PD_60W:
-		case ADAPTER_XIAOMI_PD_100W:
-			return scnprintf(buf, PAGE_SIZE, "%u", 50);
-		case ADAPTER_XIAOMI_PD_30W:
-		case ADAPTER_VOICE_BOX_30W:
-			return scnprintf(buf, PAGE_SIZE, "%u", 30);
-		case ADAPTER_XIAOMI_QC3_20W:
-		case ADAPTER_XIAOMI_PD_20W:
-		case ADAPTER_XIAOMI_CAR_20W:
-			return scnprintf(buf, PAGE_SIZE, "%u", 20);
-		default:
-			return scnprintf(buf, PAGE_SIZE, "%u", 0);
+	rc = read_property_id(bcdev, xm_pst, XM_PROP_TX_ADAPTER);
+	if (rc < 0)
+		return rc;
+	pr_err("tx_adapter:%d\n", xm_pst->prop[XM_PROP_TX_ADAPTER]);
+	switch (xm_pst->prop[XM_PROP_TX_ADAPTER]) {
+	case ADAPTER_XIAOMI_PD_50W:
+		return scnprintf(buf, PAGE_SIZE, "%u", 50);
+	case ADAPTER_XIAOMI_PD_60W:
+	case ADAPTER_XIAOMI_PD_100W:
+#ifdef CONFIG_MACH_XIAOMI_STAR
+		return scnprintf(buf, PAGE_SIZE, "%u", 67);
+#else
+		return scnprintf(buf, PAGE_SIZE, "%u", 50);
+#endif
+	case ADAPTER_XIAOMI_PD_30W:
+	case ADAPTER_VOICE_BOX_30W:
+		return scnprintf(buf, PAGE_SIZE, "%u", 30);
+	case ADAPTER_XIAOMI_QC3_20W:
+	case ADAPTER_XIAOMI_PD_20W:
+	case ADAPTER_XIAOMI_CAR_20W:
+		return scnprintf(buf, PAGE_SIZE, "%u", 20);
+	default:
+		return scnprintf(buf, PAGE_SIZE, "%u", 0);
 	}
 #endif
 	return scnprintf(buf, PAGE_SIZE, "%u", 0);
@@ -4105,6 +4334,46 @@ static ssize_t night_charging_show(const struct class *c,
 }
 static CLASS_ATTR_RW(night_charging);
 
+#ifdef CONFIG_MACH_XIAOMI_STAR
+static ssize_t smart_batt_store(const struct class *c,
+					const struct class_attribute *attr,
+					const char *buf, size_t count)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+	int rc;
+	int val;
+
+	if (kstrtoint(buf, 0, &val))
+		return -EINVAL;
+
+	pr_err("set smart batt charging %d\n", val);
+
+	rc = write_property_id(bcdev, &bcdev->psy_list[PSY_TYPE_XM],
+				XM_PROP_SMART_BATT, val);
+	if (rc < 0)
+		return rc;
+
+	return count;
+}
+
+static ssize_t smart_batt_show(const struct class *c,
+					const struct class_attribute *attr, char *buf)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_XM];
+	int rc;
+
+	rc = read_property_id(bcdev, pst, XM_PROP_SMART_BATT);
+	if (rc < 0)
+		return rc;
+
+	return scnprintf(buf, PAGE_SIZE, "%u\n", pst->prop[XM_PROP_SMART_BATT]);
+}
+static CLASS_ATTR_RW(smart_batt);
+#endif
+
 static ssize_t verify_process_store(const struct class *c,
 					const struct class_attribute *attr,
 					const char *buf, size_t count)
@@ -4181,6 +4450,14 @@ static void usbpd_request_vdm_cmd(struct battery_chg_dev *bcdev, enum uvdm_state
 		val = *data;
 		pr_err("AUTHENTICATION:data = %d\n", val);
 		break;
+#ifdef CONFIG_MACH_XIAOMI_STAR
+	case USBPD_UVDM_REVERSE_AUTHEN:
+		prop_id = XM_PROP_VDM_CMD_REVERSE_AUTHEN;
+		usbpd_sha256_bitswap32(data, USBPD_UVDM_SS_LEN);
+		val = *data;
+		pr_err("REVERSE_AUTHEN:data = %d\n", val);
+		break;
+#endif
 	case USBPD_UVDM_REMOVE_COMPENSATION:
 		prop_id = XM_PROP_VDM_CMD_REMOVE_COMPENSATION;
 		val = *data;
@@ -4195,12 +4472,15 @@ static void usbpd_request_vdm_cmd(struct battery_chg_dev *bcdev, enum uvdm_state
 		break;
 	}
 
-	if(cmd == USBPD_UVDM_SESSION_SEED || cmd == USBPD_UVDM_AUTHENTICATION) {
+	if (cmd == USBPD_UVDM_SESSION_SEED || cmd == USBPD_UVDM_AUTHENTICATION ||
+	    cmd == USBPD_UVDM_REVERSE_AUTHEN) {
 		rc = write_ss_auth_prop_id(bcdev, &bcdev->psy_list[PSY_TYPE_XM],
 				prop_id, data);
-	}
-	else
+	} else {
 		rc = write_property_id(bcdev, pst, prop_id, val);
+	}
+	if (rc < 0)
+		pr_err("Failed to send vdm cmd %d rc=%d\n", cmd, rc);
 }
 
 static ssize_t request_vdm_cmd_store(const struct class *c,
@@ -4208,12 +4488,13 @@ static ssize_t request_vdm_cmd_store(const struct class *c,
 {
 	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
 						battery_class);
-	int cmd, ret;
-	unsigned char buffer[64];
-	unsigned char data[32];
-	int ccount;
+	int cmd = 0;
+	unsigned char buffer[64] = {0};
+	unsigned char data[32] = {0};
+	unsigned int ccount;
 
-	ret = sscanf(buf, "%d,%s\n", &cmd, buffer);
+	if (sscanf(buf, "%d,%63s\n", &cmd, buffer) < 1)
+		return -EINVAL;
 
 	pr_info("%s:buf:%s cmd:%d, buffer:%s\n", __func__, buf, cmd, buffer);
 
@@ -4262,6 +4543,7 @@ static ssize_t request_vdm_cmd_show(const struct class *c,
 	  case USBPD_UVDM_SESSION_SEED:
 	  case USBPD_UVDM_VERIFIED:
 	  case USBPD_UVDM_REMOVE_COMPENSATION:
+	  case USBPD_UVDM_REVERSE_AUTHEN:
 	  	return snprintf(buf, PAGE_SIZE, "%d,Null", cmd);
 	  	break;
 	  case USBPD_UVDM_AUTHENTICATION:
@@ -4615,13 +4897,18 @@ static ssize_t typec_mode_show(const struct class *c,
 	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
 						battery_class);
 	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_XM];
+	u32 val;
 	int rc;
 
 	rc = read_property_id(bcdev, pst, XM_PROP_TYPEC_MODE);
 	if (rc < 0)
 		return rc;
 
-	return scnprintf(buf, PAGE_SIZE, "%s\n", power_supply_usbc_text[pst->prop[XM_PROP_TYPEC_MODE]]);
+	val = pst->prop[XM_PROP_TYPEC_MODE];
+	if (val >= ARRAY_SIZE(power_supply_usbc_text))
+		val = 0;
+
+	return scnprintf(buf, PAGE_SIZE, "%s\n", power_supply_usbc_text[val]);
 }
 static CLASS_ATTR_RO(typec_mode);
 
@@ -4681,6 +4968,216 @@ static ssize_t last_node_store(const struct class *c,
 }
 static CLASS_ATTR_RW(last_node);
 
+#ifdef CONFIG_MACH_XIAOMI_STAR
+static ssize_t fg1_qmax_show(const struct class *c,
+					const struct class_attribute *attr, char *buf)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_XM];
+	int rc;
+
+	rc = read_property_id(bcdev, pst, XM_PROP_FG1_QMAX);
+	if (rc < 0)
+		return rc;
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", pst->prop[XM_PROP_FG1_QMAX]);
+}
+static CLASS_ATTR_RO(fg1_qmax);
+
+static ssize_t fg1_rm_show(const struct class *c,
+					const struct class_attribute *attr, char *buf)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_XM];
+	int rc;
+
+	rc = read_property_id(bcdev, pst, XM_PROP_FG1_RM);
+	if (rc < 0)
+		return rc;
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", pst->prop[XM_PROP_FG1_RM]);
+}
+static CLASS_ATTR_RO(fg1_rm);
+
+static ssize_t fg1_fcc_show(const struct class *c,
+					const struct class_attribute *attr, char *buf)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_XM];
+	int rc;
+
+	rc = read_property_id(bcdev, pst, XM_PROP_FG1_FCC);
+	if (rc < 0)
+		return rc;
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", pst->prop[XM_PROP_FG1_FCC]);
+}
+static CLASS_ATTR_RO(fg1_fcc);
+
+static ssize_t fg1_soh_show(const struct class *c,
+					const struct class_attribute *attr, char *buf)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_XM];
+	int rc;
+
+	rc = read_property_id(bcdev, pst, XM_PROP_FG1_SOH);
+	if (rc < 0)
+		return rc;
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", pst->prop[XM_PROP_FG1_SOH]);
+}
+static CLASS_ATTR_RO(fg1_soh);
+
+static ssize_t fg1_fcc_soh_show(const struct class *c,
+					const struct class_attribute *attr, char *buf)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_XM];
+	int rc;
+
+	rc = read_property_id(bcdev, pst, XM_PROP_FG1_FCC_SOH);
+	if (rc < 0)
+		return rc;
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", pst->prop[XM_PROP_FG1_FCC_SOH]);
+}
+static CLASS_ATTR_RO(fg1_fcc_soh);
+
+static ssize_t fg1_cycle_show(const struct class *c,
+					const struct class_attribute *attr, char *buf)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_XM];
+	int rc;
+
+	rc = read_property_id(bcdev, pst, XM_PROP_FG1_CYCLE);
+	if (rc < 0)
+		return rc;
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", pst->prop[XM_PROP_FG1_CYCLE]);
+}
+static CLASS_ATTR_RO(fg1_cycle);
+
+static ssize_t fg1_fastcharge_show(const struct class *c,
+					const struct class_attribute *attr, char *buf)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_XM];
+	int rc;
+
+	rc = read_property_id(bcdev, pst, XM_PROP_FG1_FAST_CHARGE);
+	if (rc < 0)
+		return rc;
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", pst->prop[XM_PROP_FG1_FAST_CHARGE]);
+}
+static CLASS_ATTR_RO(fg1_fastcharge);
+
+static ssize_t fg1_current_max_show(const struct class *c,
+					const struct class_attribute *attr, char *buf)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_XM];
+	int rc;
+
+	rc = read_property_id(bcdev, pst, XM_PROP_FG1_CURRENT_MAX);
+	if (rc < 0)
+		return rc;
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", pst->prop[XM_PROP_FG1_CURRENT_MAX]);
+}
+static CLASS_ATTR_RO(fg1_current_max);
+
+static ssize_t fg1_vol_max_show(const struct class *c,
+					const struct class_attribute *attr, char *buf)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_XM];
+	int rc;
+
+	rc = read_property_id(bcdev, pst, XM_PROP_FG1_VOL_MAX);
+	if (rc < 0)
+		return rc;
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", pst->prop[XM_PROP_FG1_VOL_MAX]);
+}
+static CLASS_ATTR_RO(fg1_vol_max);
+
+static ssize_t fg1_tsim_show(const struct class *c,
+					const struct class_attribute *attr, char *buf)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_XM];
+	int rc;
+
+	rc = read_property_id(bcdev, pst, XM_PROP_FG1_TSIM);
+	if (rc < 0)
+		return rc;
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", pst->prop[XM_PROP_FG1_TSIM]);
+}
+static CLASS_ATTR_RO(fg1_tsim);
+
+static ssize_t fg1_tambient_show(const struct class *c,
+					const struct class_attribute *attr, char *buf)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_XM];
+	int rc;
+
+	rc = read_property_id(bcdev, pst, XM_PROP_FG1_TAMBIENT);
+	if (rc < 0)
+		return rc;
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", pst->prop[XM_PROP_FG1_TAMBIENT]);
+}
+static CLASS_ATTR_RO(fg1_tambient);
+
+static ssize_t fg1_tremq_show(const struct class *c,
+					const struct class_attribute *attr, char *buf)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_XM];
+	int rc;
+
+	rc = read_property_id(bcdev, pst, XM_PROP_FG1_TREMQ);
+	if (rc < 0)
+		return rc;
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", pst->prop[XM_PROP_FG1_TREMQ]);
+}
+static CLASS_ATTR_RO(fg1_tremq);
+
+static ssize_t fg1_tfullq_show(const struct class *c,
+					const struct class_attribute *attr, char *buf)
+{
+	struct battery_chg_dev *bcdev = container_of(c, struct battery_chg_dev,
+						battery_class);
+	struct psy_state *pst = &bcdev->psy_list[PSY_TYPE_XM];
+	int rc;
+
+	rc = read_property_id(bcdev, pst, XM_PROP_FG1_TFULLQ);
+	if (rc < 0)
+		return rc;
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", pst->prop[XM_PROP_FG1_TFULLQ]);
+}
+static CLASS_ATTR_RO(fg1_tfullq);
+#endif
+
 #ifdef CONFIG_QTI_THERMAL
 static ssize_t board_sensor_temp_show(const struct class *c,
 		const struct class_attribute *attr, char *buf)
@@ -4706,6 +5203,8 @@ static struct attribute *battery_class_attrs[] = {
 	&class_attr_moisture_detection_status.attr,
 	&class_attr_moisture_detection_en.attr,
 	&class_attr_wireless_boost_en.attr,
+	&class_attr_wireless_register.attr,
+	&class_attr_wireless_input_curr.attr,
 	&class_attr_fake_soc.attr,
 	&class_attr_wireless_fw_update.attr,
 	&class_attr_wireless_fw_force_update.attr,
@@ -4740,10 +5239,19 @@ static struct attribute *battery_class_attrs[] = {
 	&class_attr_bq2597x_slave_chip_ok.attr,
 	&class_attr_bq2597x_bus_current.attr,
 	&class_attr_bq2597x_slave_bus_current.attr,
+#ifdef CONFIG_MACH_XIAOMI_STAR
+	&class_attr_bq2597x_bus_delta.attr,
+#endif
 	&class_attr_bq2597x_bus_voltage.attr,
 	&class_attr_bq2597x_battery_present.attr,
 	&class_attr_bq2597x_slave_battery_present.attr,
-        &class_attr_bq2597x_battery_voltage.attr,
+	&class_attr_bq2597x_battery_voltage.attr,
+#ifdef CONFIG_MACH_XIAOMI_STAR
+	&class_attr_cool_mode.attr,
+#endif
+#endif
+#ifdef CONFIG_MACH_XIAOMI_STAR
+	&class_attr_bt_transfer_start.attr,
 #endif
 	&class_attr_master_smb1396_online.attr,
 	&class_attr_master_smb1396_iin.attr,
@@ -4760,6 +5268,9 @@ static struct attribute *battery_class_attrs[] = {
 	&class_attr_bt_state.attr,
 	&class_attr_reverse_chg_mode.attr,
 	&class_attr_reverse_chg_state.attr,
+#ifdef CONFIG_MACH_XIAOMI_STAR
+	&class_attr_wls_fw_state.attr,
+#endif
 	&class_attr_wireless_chip_fw.attr,
 	&class_attr_wls_bin.attr,
 	&class_attr_rx_vout.attr,
@@ -4769,6 +5280,9 @@ static struct attribute *battery_class_attrs[] = {
 	&class_attr_op_mode.attr,
 	&class_attr_wls_die_temp.attr,
 	&class_attr_wls_car_adapter.attr,
+#ifdef CONFIG_MACH_XIAOMI_STAR
+	&class_attr_wls_tx_speed.attr,
+#endif
 	/*****************************/
 	&class_attr_input_suspend.attr,
 	&class_attr_verify_process.attr,
@@ -4795,6 +5309,22 @@ static struct attribute *battery_class_attrs[] = {
 	&class_attr_qbg_temp.attr,
 	&class_attr_typec_mode.attr,
 	&class_attr_night_charging.attr,
+#ifdef CONFIG_MACH_XIAOMI_STAR
+	&class_attr_smart_batt.attr,
+	&class_attr_fg1_qmax.attr,
+	&class_attr_fg1_rm.attr,
+	&class_attr_fg1_fcc.attr,
+	&class_attr_fg1_soh.attr,
+	&class_attr_fg1_fcc_soh.attr,
+	&class_attr_fg1_cycle.attr,
+	&class_attr_fg1_fastcharge.attr,
+	&class_attr_fg1_current_max.attr,
+	&class_attr_fg1_vol_max.attr,
+	&class_attr_fg1_tsim.attr,
+	&class_attr_fg1_tambient.attr,
+	&class_attr_fg1_tremq.attr,
+	&class_attr_fg1_tfullq.attr,
+#endif
 	&class_attr_fake_cycle_count.attr,
 	&class_attr_last_node.attr,
 	&class_attr_power_max.attr,
@@ -4859,6 +5389,7 @@ static void generate_xm_charge_uvent(struct work_struct *work)
 		"POWER_SUPPLY_SOC_DECIMAL_RATE=\n",	//length=31+8
 		"POWER_SUPPLY_SHUTDOWN_DELAY=\n",//28+8
 		"POWER_SUPPLY_WLS_CAR_ADAPTER=\n",//length=29+1
+		"POWER_SUPPLY_VBUS_DISABLE=\n",	//length=26+1
 	};
 	char *envp[XM_CHARGE_UEVENT_COUNT + 1] = {
 		uevent_string[0],
@@ -4870,6 +5401,7 @@ static void generate_xm_charge_uvent(struct work_struct *work)
 		uevent_string[6],
 		uevent_string[7],
 		uevent_string[8],
+		uevent_string[9],
 		NULL,
 
 	};
@@ -4910,10 +5442,15 @@ static void generate_xm_charge_uvent(struct work_struct *work)
 	wls_car_adapter_show( &(bcdev->battery_class), NULL, prop_buf);
 	strncpy( uevent_string[8]+29, prop_buf,MAX_UEVENT_LENGTH-29);
 
+	prop_buf[0] = '\0';
+	vbus_disable_show( &(bcdev->battery_class), NULL, prop_buf);
+	strncpy( uevent_string[9]+26, prop_buf,MAX_UEVENT_LENGTH-26);
+	uevent_string[9][MAX_UEVENT_LENGTH] = '\0';
+
 	/*add our prop end*/
 
-	dev_dbg(bcdev->dev,"xm charge uevent: %s\n %s\n %s\n %s\n %s\n %s\n %s\n %s\n %s\n",
-			envp[0], envp[1], envp[2], envp[3], envp[4], envp[5], envp[6], envp[7], envp[8]);
+	dev_dbg(bcdev->dev,"xm charge uevent: %s\n %s\n %s\n %s\n %s\n %s\n %s\n %s\n %s\n %s\n",
+			envp[0], envp[1], envp[2], envp[3], envp[4], envp[5], envp[6], envp[7], envp[8], envp[9]);
 
 	kobject_uevent_env(&bcdev->dev->kobj, KOBJ_CHANGE, envp);
 
@@ -4955,6 +5492,13 @@ static int battery_chg_parse_dt(struct battery_chg_dev *bcdev)
 	of_property_read_string(node, "qcom,wireless-fw-name",
 				&bcdev->wls_fw_name);
 
+	rc = read_property_id(bcdev, pst, BATT_CHG_CTRL_LIM_MAX);
+	if (rc < 0 || (int)pst->prop[BATT_CHG_CTRL_LIM_MAX] <= 0) {
+		pr_warn("Failed to read prop BATT_CHG_CTRL_LIM_MAX (rc=%d, val=%u), fallback to 6000000 uA\n",
+			rc, pst->prop[BATT_CHG_CTRL_LIM_MAX]);
+		pst->prop[BATT_CHG_CTRL_LIM_MAX] = 6000000;
+	}
+	bcdev->thermal_fcc_ua = pst->prop[BATT_CHG_CTRL_LIM_MAX];
 
 	rc = of_property_count_elems_of_size(node, "qcom,thermal-mitigation",
 						sizeof(u32));
@@ -4962,31 +5506,6 @@ static int battery_chg_parse_dt(struct battery_chg_dev *bcdev)
 		return 0;
 
 	len = rc;
-#if 0
-	rc = read_property_id(bcdev, pst, BATT_CHG_CTRL_LIM_MAX);
-	if (rc < 0) {
-		pr_err("Failed to read prop BATT_CHG_CTRL_LIM_MAX, rc=%d\n",
-			rc);
-		return rc;
-	}
-
-	prev = pst->prop[BATT_CHG_CTRL_LIM_MAX];
-
-	for (i = 0; i < len; i++) {
-		rc = of_property_read_u32_index(node, "qcom,thermal-mitigation",
-						i, &val);
-		if (rc < 0)
-			return rc;
-
-		if (val > prev) {
-			pr_err("Thermal levels should be in descending order\n");
-			bcdev->num_thermal_levels = -EINVAL;
-			return 0;
-		}
-
-		prev = val;
-	}
-#endif
 
 	bcdev->thermal_levels = devm_kcalloc(bcdev->dev, len + 1,
 					sizeof(*bcdev->thermal_levels),
@@ -4999,7 +5518,7 @@ static int battery_chg_parse_dt(struct battery_chg_dev *bcdev)
 	 * onwards is for thermal mitigation charging currents.
 	 */
 
-	bcdev->thermal_levels[0] = pst->prop[BATT_CHG_CTRL_LIM_MAX];
+	bcdev->thermal_levels[0] = bcdev->thermal_fcc_ua;
 
 	rc = of_property_read_u32_array(node, "qcom,thermal-mitigation",
 					&bcdev->thermal_levels[1], len);
@@ -5009,7 +5528,6 @@ static int battery_chg_parse_dt(struct battery_chg_dev *bcdev)
 	}
 
 	bcdev->num_thermal_levels = MAX_THERMAL_LEVEL;
-	bcdev->thermal_fcc_ua = pst->prop[BATT_CHG_CTRL_LIM_MAX];
 
 	return 0;
 }
@@ -5113,9 +5631,6 @@ static int battery_chg_probe(struct platform_device *pdev)
 	INIT_DELAYED_WORK(&bcdev->xm_prop_change_work, generate_xm_charge_uvent);
 	INIT_DELAYED_WORK(&bcdev->xm_charger_debug_work,
 			xm_charger_debug_info_print_work);
-#ifdef CONFIG_MACH_XIAOMI_STAR
-	INIT_DELAYED_WORK(&bcdev->star_kick_work, star_kick_work);
-#endif
 	atomic_set(&bcdev->state, PMIC_GLINK_STATE_UP);
 	bcdev->dev = dev;
 	client_data.id = MSG_OWNER_BC;
@@ -5166,17 +5681,26 @@ static int battery_chg_probe(struct platform_device *pdev)
 	if (rc < 0)
 		goto error;
 
+	bcdev->tcd = thermal_of_cooling_device_register(bcdev->dev->of_node,
+			"battery", bcdev, &battery_psy_tcd_ops);
+	if (IS_ERR(bcdev->tcd)) {
+		dev_warn(dev, "Failed to register battery cooling device rc=%ld\n",
+			 PTR_ERR(bcdev->tcd));
+		bcdev->tcd = NULL;
+	}
+
 	bcdev->battery_class.name = "qcom-battery";
 	bcdev->battery_class.class_groups = battery_class_groups;
 	rc = class_register(&bcdev->battery_class);
 	if (rc < 0) {
 		dev_err(dev, "Failed to create battery_class rc=%d\n", rc);
-		goto error;
+		goto error_tcd;
 	}
 
 	battery_chg_add_debugfs(bcdev);
 	battery_chg_notify_enable(bcdev);
 	device_init_wakeup(bcdev->dev, true);
+	battery_chg_queue_work(bcdev, &bcdev->usb_type_work);
 	battery_chg_queue_delayed_work(bcdev, &bcdev->xm_charger_debug_work,
 			msecs_to_jiffies(5000));
 
@@ -5185,6 +5709,11 @@ static int battery_chg_probe(struct platform_device *pdev)
 	bcdev->reverse_chg_flag = 0;
 	dev_err(dev, "battery_chg_probe done\n");
 	return 0;
+error_tcd:
+	if (!IS_ERR_OR_NULL(bcdev->tcd)) {
+		thermal_cooling_device_unregister(bcdev->tcd);
+		bcdev->tcd = NULL;
+	}
 error:
 	mi_disp_unregister_client(&bcdev->fb_notifier);
 error_shutdown:
@@ -5205,6 +5734,10 @@ static void battery_chg_remove(struct platform_device *pdev)
 	device_init_wakeup(bcdev->dev, false);
 	debugfs_remove_recursive(bcdev->debugfs_dir);
 	class_unregister(&bcdev->battery_class);
+	if (!IS_ERR_OR_NULL(bcdev->tcd)) {
+		thermal_cooling_device_unregister(bcdev->tcd);
+		bcdev->tcd = NULL;
+	}
 	mi_disp_unregister_client(&bcdev->fb_notifier);
 	unregister_reboot_notifier(&bcdev->shutdown_notifier);
 	unregister_reboot_notifier(&bcdev->reboot_notifier);

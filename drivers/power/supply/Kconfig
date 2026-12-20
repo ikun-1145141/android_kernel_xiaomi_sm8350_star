@@ -1129,6 +1129,13 @@ config MI_WIRELESS
 	help
 	  Say Y here to enable mi wireless
 
+config BQ2597X
+	bool "TI BQ2597X charge pump sysfs support"
+	default n
+	help
+	  Say Y here to enable TI BQ2597X charge pump sysfs attributes
+	  in the QTI Glink battery charger driver.
+
 endif
 
 if POWER_SUPPLY

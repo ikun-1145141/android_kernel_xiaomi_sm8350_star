@@ -117,6 +117,7 @@ fi
     --enable MACH_XIAOMI \
     --enable MACH_XIAOMI_VENUS \
     --enable MACH_XIAOMI_STAR \
+    --enable BQ2597X \
     --enable I2C_MUX \
     --enable I2C_QUP \
     --enable QCOM_GPI_DMA \
@@ -155,6 +156,7 @@ for line in cfg_path.read_text().splitlines():
 expected = {
     'CONFIG_MACH_XIAOMI_STAR': 'y',
     'CONFIG_MACH_XIAOMI_VENUS': 'y',
+    'CONFIG_BQ2597X': 'y',
     'CONFIG_ANDROID_BINDER_IPC': 'y',
     'CONFIG_ANDROID_BINDERFS': 'y',
     'CONFIG_REGULATOR_RPMH': 'y',
