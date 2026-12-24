@@ -1431,7 +1431,8 @@ static void dpcm_be_reparent(struct snd_soc_pcm_runtime *fe,
 			stream ? "<-" : "->", dpcm->be->dai_link->name);
 
 		fe_substream = snd_soc_dpcm_get_substream(dpcm->fe, stream);
-		be_substream->runtime = fe_substream->runtime;
+		if (fe_substream)
+			be_substream->runtime = fe_substream->runtime;
 		break;
 	}
 }
@@ -1628,7 +1629,11 @@ int dpcm_add_paths(struct snd_soc_pcm_runtime *fe, int stream,
 	int i, new = 0, err;
 
 	/* don't connect if FE is not running */
-	if (!fe_substream->runtime && !fe->fe_compr)
+	/*
+	 * Compress-offload FEs have no PCM substream; do not dereference it
+	 * (NULL deref -> panic when a mixer write triggers a runtime update).
+	 */
+	if (!fe->fe_compr && (!fe_substream || !fe_substream->runtime))
 		return new;
 
 	/* Create any new FE <--> BE connections */
@@ -1780,7 +1785,8 @@ int dpcm_be_dai_startup(struct snd_soc_pcm_runtime *fe, int stream)
 		dev_dbg(be->dev, "ASoC: open %s BE %s\n",
 			snd_pcm_direction_name(stream), be->dai_link->name);
 
-		be_substream->runtime = fe_substream->runtime;
+		if (fe_substream)
+			be_substream->runtime = fe_substream->runtime;
 		err = __soc_pcm_open(be, be_substream);
 		if (err < 0) {
 			be->dpcm[stream].users--;
