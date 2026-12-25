@@ -21,5 +21,6 @@ obj-y += msm_lmh_dcvs.o
 obj-$(CONFIG_QTI_CPU_VOLTAGE_COOLING_DEVICE) += cpu_voltage_cooling.o
 obj-$(CONFIG_QTI_POLICY_ENGINE_SENSOR) += policy_engine.o
 obj-$(CONFIG_QTI_DDR_COOLING_DEVICE) += ddr_cdev.o
+obj-$(CONFIG_QTI_SDPM_CLOCK_MONITOR) += sdpm_clk.o
 obj-$(CONFIG_MAX31760_FAN_CONTROLLER) += max31760_fan.o
 endif

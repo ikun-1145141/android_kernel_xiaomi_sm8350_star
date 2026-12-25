@@ -124,6 +124,8 @@ void devfreq_get_freq_range(struct devfreq *devfreq,
 			    unsigned long *max_freq)
 {
 	unsigned long *freq_table = devfreq->freq_table;
+	unsigned long scale = devfreq->vendor_native_qos_units ?
+			      1UL : (unsigned long)HZ_PER_KHZ;
 	s32 qos_min_freq, qos_max_freq;
 
 	lockdep_assert_held(&devfreq->lock);
@@ -146,10 +148,9 @@ void devfreq_get_freq_range(struct devfreq *devfreq,
 					     DEV_PM_QOS_MIN_FREQUENCY);
 	qos_max_freq = dev_pm_qos_read_value(devfreq->dev.parent,
 					     DEV_PM_QOS_MAX_FREQUENCY);
-	*min_freq = max(*min_freq, (unsigned long)HZ_PER_KHZ * qos_min_freq);
+	*min_freq = max(*min_freq, scale * qos_min_freq);
 	if (qos_max_freq != PM_QOS_MAX_FREQUENCY_DEFAULT_VALUE)
-		*max_freq = min(*max_freq,
-				(unsigned long)HZ_PER_KHZ * qos_max_freq);
+		*max_freq = min(*max_freq, scale * qos_max_freq);
 
 	/* Apply constraints from OPP interface */
 	*max_freq = clamp(*max_freq, devfreq->scaling_min_freq, devfreq->scaling_max_freq);
@@ -828,6 +829,25 @@ static void create_sysfs_files(struct devfreq *devfreq,
 static void remove_sysfs_files(struct devfreq *devfreq,
 				const struct devfreq_governor *gov);
 
+static bool devfreq_uses_native_qos_units(const struct device *dev)
+{
+	const struct device_node *np = dev->of_node;
+
+	if (!np)
+		return false;
+
+	/*
+	 * Keep qcom,devfreq-icc-l3 (L3_HZ_DEV) in Hz.  The remaining
+	 * devfreq-icc compatibles carry MBps and qcom,devfreq-qoslat carries
+	 * raw QoS levels in devfreq frequency units.
+	 */
+	return of_device_is_compatible(np, "qcom,devfreq-icc-l3bw") ||
+	       of_device_is_compatible(np, "qcom,devfreq-icc-llcc") ||
+	       of_device_is_compatible(np, "qcom,devfreq-icc-ddr") ||
+	       of_device_is_compatible(np, "qcom,devfreq-icc") ||
+	       of_device_is_compatible(np, "qcom,devfreq-qoslat");
+}
+
 /**
  * devfreq_add_device() - Add devfreq feature to the device
  * @dev:	the device to add devfreq feature.
@@ -876,6 +896,7 @@ struct devfreq *devfreq_add_device(struct device *dev,
 	devfreq->previous_freq = profile->initial_freq;
 	devfreq->last_status.current_frequency = profile->initial_freq;
 	devfreq->data = data;
+	devfreq->vendor_native_qos_units = devfreq_uses_native_qos_units(dev);
 	devfreq->nb.notifier_call = devfreq_notifier_call;
 
 	if (devfreq->profile->timer < 0
@@ -1628,9 +1649,11 @@ static ssize_t min_freq_store(struct device *dev, struct device_attribute *attr,
 	if (ret != 1)
 		return -EINVAL;
 
-	/* Round down to kHz for PM QoS */
-	ret = dev_pm_qos_update_request(&df->user_min_freq_req,
-					value / HZ_PER_KHZ);
+	/* Round down to kHz for PM QoS unless device uses native units */
+	value = df->vendor_native_qos_units ?
+		min_t(unsigned long, value, S32_MAX) :
+		value / HZ_PER_KHZ;
+	ret = dev_pm_qos_update_request(&df->user_min_freq_req, value);
 	if (ret < 0)
 		return ret;
 
@@ -1680,7 +1703,10 @@ static ssize_t max_freq_store(struct device *dev, struct device_attribute *attr,
 	 * A value of zero means "no limit".
 	 */
 	if (value)
-		value = DIV_ROUND_UP(value, HZ_PER_KHZ);
+		value = df->vendor_native_qos_units ?
+			min_t(unsigned long, value,
+			      PM_QOS_MAX_FREQUENCY_DEFAULT_VALUE) :
+			DIV_ROUND_UP(value, HZ_PER_KHZ);
 	else
 		value = PM_QOS_MAX_FREQUENCY_DEFAULT_VALUE;
 

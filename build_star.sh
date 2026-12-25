@@ -106,6 +106,8 @@ fi
     --enable DEBUG_INFO_BTF \
     --enable DEBUG_INFO_BTF_MODULES \
     --disable MODULE_ALLOW_BTF_MISMATCH \
+    --disable LTO_NONE \
+    --enable LTO_CLANG_THIN \
     --enable CFI \
     --enable CFI_ICALL_NORMALIZE_INTEGERS \
     --disable CFI_PERMISSIVE \
@@ -190,6 +192,7 @@ expected = {
     'CONFIG_DEBUG_INFO_DWARF5': 'y',
     'CONFIG_DEBUG_INFO_BTF': 'y',
     'CONFIG_DEBUG_INFO_BTF_MODULES': 'y',
+    'CONFIG_LTO_CLANG_THIN': 'y',
     'CONFIG_CFI': 'y',
     'CONFIG_CFI_ICALL_NORMALIZE_INTEGERS': 'y',
     'CONFIG_HAVE_RUST': 'y',

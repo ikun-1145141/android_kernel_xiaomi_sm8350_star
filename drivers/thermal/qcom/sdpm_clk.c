@@ -312,7 +312,7 @@ static int sdpm_clk_device_probe(struct platform_device *pdev)
 	return 0;
 }
 
-static int sdpm_clk_device_remove(struct platform_device *pdev)
+static void sdpm_clk_device_remove(struct platform_device *pdev)
 {
 	struct sdpm_clk_instance *sdpm_clk =
 		(struct sdpm_clk_instance *)dev_get_drvdata(&pdev->dev);
@@ -328,8 +328,6 @@ static int sdpm_clk_device_remove(struct platform_device *pdev)
 	}
 	cpufreq_unregister_notifier(&sdpm_clk->clk_data[idx].clk_rate_nb,
 					CPUFREQ_TRANSITION_NOTIFIER);
-
-	return 0;
 }
 
 static const struct of_device_id sdpm_clk_device_match[] = {

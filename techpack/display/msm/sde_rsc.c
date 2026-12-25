@@ -698,6 +698,106 @@ end:
 	return rc;
 }
 
+static bool sde_rsc_state_uses_solver(const struct sde_rsc_priv *rsc,
+				      enum sde_rsc_state state)
+{
+	return state == SDE_RSC_CMD_STATE ||
+	       (state == SDE_RSC_IDLE_STATE && rsc->power_collapse) ||
+	       (state == SDE_RSC_VID_STATE && rsc->version >= SDE_RSC_REV_3);
+}
+
+static int sde_rsc_bw_commit_locked(struct sde_rsc_priv *rsc, bool restore)
+{
+	int i, rc = 0, inv_rc, flush_rc;
+	bool has_vote = false;
+	bool restore_solver;
+
+	if (restore) {
+		for (i = 0; i < SDE_POWER_HANDLE_DBUS_ID_MAX; i++) {
+			if (rsc->bw_config.new_ab_vote[i] ||
+			    rsc->bw_config.new_ib_vote[i]) {
+				has_vote = true;
+				break;
+			}
+		}
+		if (!has_vote)
+			return 0;
+	}
+
+	rc = sde_rsc_resource_enable(rsc);
+	if (rc < 0)
+		return rc;
+
+	if (rsc->hw_ops.tcs_wait) {
+		rc = rsc->hw_ops.tcs_wait(rsc);
+		if (rc) {
+			pr_err("tcs busy during bw %s; rc=%d\n",
+				restore ? "restore" : "release", rc);
+			if (rsc->hw_ops.tcs_use_ok)
+				rsc->hw_ops.tcs_use_ok(rsc);
+			goto out_disable;
+		}
+	}
+
+	/*
+	 * bcm-voter ignores -EBUSY on ACTIVE_ONLY when solver mode is enabled,
+	 * and emits no WAKE/SLEEP commands when releasing votes to (0, 0).
+	 * Temporarily exit solver mode with TCS ownership held via tcs_wait()
+	 * so both AMC and WAKE/SLEEP TCSes are updated synchronously.
+	 */
+	restore_solver = sde_rsc_state_uses_solver(rsc, rsc->current_state);
+	rpmh_mode_solver_set(rsc->rpmh_dev, false);
+
+	inv_rc = rpmh_invalidate(rsc->rpmh_dev);
+	if (inv_rc) {
+		pr_err("rpmh invalidate failed during bw %s; rc=%d\n",
+			restore ? "restore" : "release", inv_rc);
+		rc = inv_rc;
+	}
+
+	for (i = 0; i < SDE_POWER_HANDLE_DBUS_ID_MAX; i++) {
+		u64 ab = restore ? rsc->bw_config.new_ab_vote[i] : 0;
+		u64 ib = restore ? rsc->bw_config.new_ib_vote[i] : 0;
+		int vote_rc;
+
+		vote_rc = sde_power_data_bus_set_quota(&rsc->phandle, i, ab, ib);
+		if (vote_rc) {
+			pr_err("bw %s failed for bus %d rc=%d\n",
+				restore ? "restore" : "release", i, vote_rc);
+			if (!rc)
+				rc = vote_rc;
+		} else {
+			rsc->bw_config.ab_vote[i] = ab;
+			rsc->bw_config.ib_vote[i] = ib;
+		}
+	}
+
+	flush_rc = rpmh_flush(rsc->rpmh_dev);
+	if (flush_rc) {
+		pr_err("rpmh flush failed during bw %s; rc=%d\n",
+			restore ? "restore" : "release", flush_rc);
+		if (!rc)
+			rc = flush_rc;
+	}
+
+	if (restore_solver)
+		rpmh_mode_solver_set(rsc->rpmh_dev, true);
+
+	if (restore && rsc->hw_ops.bwi_status &&
+	    (rsc->current_state == SDE_RSC_CMD_STATE ||
+	     rsc->current_state == SDE_RSC_VID_STATE))
+		rsc->hw_ops.bwi_status(rsc, true);
+	else if (rsc->hw_ops.tcs_use_ok)
+		rsc->hw_ops.tcs_use_ok(rsc);
+
+	if (restore && !rc)
+		rsc->update_tcs_content = false;
+
+out_disable:
+	sde_rsc_resource_disable(rsc);
+	return rc;
+}
+
 static int sde_rsc_switch_to_idle(struct sde_rsc_priv *rsc,
 	struct sde_rsc_cmd_config *config,
 	struct sde_rsc_client *caller_client,
@@ -747,10 +847,17 @@ static int sde_rsc_switch_to_idle(struct sde_rsc_priv *rsc,
 		if (!rc)
 			rc = CLK_MODE_SWITCH_SUCCESS;
 	} else if (rsc->hw_ops.state_update) {
+		bool bw_released = false;
+
+		if (rsc->current_state != SDE_RSC_IDLE_STATE)
+			bw_released = !sde_rsc_bw_commit_locked(rsc, false);
+
 		rc = rsc->hw_ops.state_update(rsc, SDE_RSC_IDLE_STATE);
 		rsc->post_poms = false;
 		if (!rc)
 			rpmh_mode_solver_set(rsc->rpmh_dev, true);
+		else if (bw_released)
+			sde_rsc_bw_commit_locked(rsc, true);
 	}
 
 	return rc;
@@ -904,6 +1011,7 @@ int sde_rsc_client_state_update(struct sde_rsc_client *caller_client,
 	int *wait_vblank_crtc_id)
 {
 	int rc = 0;
+	u32 prev_state;
 	struct sde_rsc_priv *rsc;
 
 	if (!caller_client) {
@@ -959,7 +1067,8 @@ int sde_rsc_client_state_update(struct sde_rsc_client *caller_client,
 		goto end;
 	}
 
-	if (rsc->current_state == SDE_RSC_IDLE_STATE) {
+	prev_state = rsc->current_state;
+	if (prev_state == SDE_RSC_IDLE_STATE) {
 		rc = sde_rsc_resource_enable(rsc);
 		if (rc) {
 			pr_err("failed to enable sde rsc power resources rc:%d\n", rc);
@@ -1022,6 +1131,9 @@ int sde_rsc_client_state_update(struct sde_rsc_client *caller_client,
 	rsc->current_state = state;
 	rsc->update_tcs_content = true;
 
+	if (prev_state == SDE_RSC_IDLE_STATE && state != SDE_RSC_IDLE_STATE)
+		sde_rsc_bw_commit_locked(rsc, true);
+
 clk_disable:
 	if (rsc->current_state == SDE_RSC_IDLE_STATE)
 		sde_rsc_resource_disable(rsc);
@@ -1076,6 +1188,8 @@ int sde_rsc_client_trigger_vote(struct sde_rsc_client *caller_client,
 	int rc = 0, rsc_index, i;
 	struct sde_rsc_priv *rsc;
 	bool bw_increase = false;
+	bool all_zero = true;
+	bool restore_solver = false;
 
 	if (caller_client && caller_client->rsc_index >= MAX_RSC_COUNT) {
 		pr_err("invalid rsc index\n");
@@ -1103,6 +1217,13 @@ int sde_rsc_client_trigger_vote(struct sde_rsc_client *caller_client,
 
 		rsc->bw_config.ab_vote[i] = rsc->bw_config.new_ab_vote[i];
 		rsc->bw_config.ib_vote[i] = rsc->bw_config.new_ib_vote[i];
+		if (rsc->bw_config.ab_vote[i] || rsc->bw_config.ib_vote[i])
+			all_zero = false;
+	}
+
+	if (delta_vote && all_zero && rsc->power_collapse) {
+		rsc->update_tcs_content = false;
+		goto end;
 	}
 
 	rc = sde_rsc_resource_enable(rsc);
@@ -1120,12 +1241,21 @@ int sde_rsc_client_trigger_vote(struct sde_rsc_client *caller_client,
 			}
 		}
 
+		if (all_zero && !rsc->power_collapse &&
+		    sde_rsc_state_uses_solver(rsc, rsc->current_state)) {
+			restore_solver = true;
+			rpmh_mode_solver_set(rsc->rpmh_dev, false);
+		}
+
 		rpmh_invalidate(rsc->rpmh_dev);
 		for (i = 0; i < SDE_POWER_HANDLE_DBUS_ID_MAX; i++)
 			sde_power_data_bus_set_quota(&rsc->phandle,
 				i, rsc->bw_config.ab_vote[i],
 				rsc->bw_config.ib_vote[i]);
 		rpmh_flush(rsc->rpmh_dev);
+
+		if (restore_solver)
+			rpmh_mode_solver_set(rsc->rpmh_dev, true);
 	}
 
 	if (rsc->hw_ops.bwi_status &&

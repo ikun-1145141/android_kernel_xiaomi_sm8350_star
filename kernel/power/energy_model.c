@@ -122,6 +122,9 @@ static void em_debug_create_pd(struct device *dev)
 	struct dentry *d;
 	int i;
 
+	if (IS_ERR_OR_NULL(rootdir))
+		return;
+
 	/* Create the directory of the performance domain */
 	d = debugfs_create_dir(dev_name(dev), rootdir);
 
@@ -150,8 +153,30 @@ static void em_debug_remove_pd(struct device *dev)
 
 static int __init em_debug_init(void)
 {
+	cpumask_t span;
+	int cpu;
+
+	cpumask_copy(&span, cpu_possible_mask);
+
+	mutex_lock(&em_pd_mutex);
 	/* Create /sys/kernel/debug/energy_model directory */
 	rootdir = debugfs_create_dir("energy_model", NULL);
+	if (IS_ERR_OR_NULL(rootdir)) {
+		mutex_unlock(&em_pd_mutex);
+		return 0;
+	}
+
+	for_each_cpu(cpu, &span) {
+		struct device *cpu_dev = get_cpu_device(cpu);
+		struct em_perf_domain *pd = em_cpu_get(cpu);
+
+		if (!cpu_dev || !pd)
+			continue;
+
+		em_debug_create_pd(cpu_dev);
+		cpumask_andnot(&span, &span, em_span_cpus(pd));
+	}
+	mutex_unlock(&em_pd_mutex);
 
 	return 0;
 }

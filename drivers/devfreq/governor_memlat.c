@@ -21,6 +21,8 @@
 #include <linux/device.h>
 #include <linux/of.h>
 #include <linux/devfreq.h>
+#include <linux/pm_qos.h>
+#include <linux/units.h>
 #include "governor.h"
 #include "governor_memlat.h"
 
@@ -196,19 +198,25 @@ static int gov_start(struct devfreq *df)
 	if (ret < 0)
 		goto err_sysfs;
 
-	/* Keep the original fast-start maximum memlat vote. */
+	/*
+	 * Pin the initial floor via user_min_freq_req (matching 5.4's
+	 * df->min_freq = df->max_freq) so post_boot min_freq writes unpin it.
+	 */
 	if (!df->freq_table || !df->max_state) {
 		ret = -EINVAL;
 		goto err_qos;
 	}
-	{
+	if (dev_pm_qos_request_active(&df->user_min_freq_req)) {
 		unsigned long high = max(df->freq_table[0],
-					df->freq_table[df->max_state - 1]);
+					 df->freq_table[df->max_state - 1]);
+		unsigned long qos_min = df->vendor_native_qos_units ?
+					min_t(unsigned long, high, S32_MAX) :
+					high / HZ_PER_KHZ;
 
-		ret = devfreq_set_vendor_freq_limits(df, high, high);
+		ret = dev_pm_qos_update_request(&df->user_min_freq_req, qos_min);
+		if (ret < 0)
+			goto err_qos;
 	}
-	if (ret)
-		goto err_qos;
 	return 0;
 
 err_qos:
@@ -265,7 +273,8 @@ static void gov_stop(struct devfreq *df)
 	struct memlat_node *node = df->data;
 	struct memlat_hwmon *hw = node->hw;
 
-	devfreq_set_vendor_freq_limits(df, 0, ULONG_MAX);
+	if (dev_pm_qos_request_active(&df->user_min_freq_req))
+		dev_pm_qos_update_request(&df->user_min_freq_req, 0);
 	sysfs_remove_group(&df->dev.kobj, node->attr_grp);
 	stop_monitor(df);
 	df->data = node->orig_data;
@@ -454,6 +463,7 @@ static int devfreq_memlat_ev_handler(struct devfreq *df,
 static struct devfreq_governor devfreq_gov_memlat = {
 	.name = "mem_latency",
 	.flags = DEVFREQ_GOV_FLAG_IMMUTABLE,
+	.attrs = DEVFREQ_GOV_ATTR_POLLING_INTERVAL,
 	.get_target_freq = devfreq_memlat_get_freq,
 	.event_handler = devfreq_memlat_ev_handler,
 };
@@ -461,6 +471,7 @@ static struct devfreq_governor devfreq_gov_memlat = {
 static struct devfreq_governor devfreq_gov_compute = {
 	.name = "compute",
 	.flags = DEVFREQ_GOV_FLAG_IMMUTABLE,
+	.attrs = DEVFREQ_GOV_ATTR_POLLING_INTERVAL,
 	.get_target_freq = devfreq_memlat_get_freq,
 	.event_handler = devfreq_memlat_ev_handler,
 };

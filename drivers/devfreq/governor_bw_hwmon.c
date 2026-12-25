@@ -21,6 +21,8 @@
 #include <linux/platform_device.h>
 #include <linux/of.h>
 #include <linux/devfreq.h>
+#include <linux/pm_qos.h>
+#include <linux/units.h>
 #include <trace/events/power.h>
 #include "governor.h"
 #include "governor_bw_hwmon.h"
@@ -623,19 +625,25 @@ static int gov_start(struct devfreq *df)
 		goto err_sysfs;
 	}
 
-	/* Retain the OEM initial maximum bandwidth vote on ACK 6.1. */
+	/*
+	 * Pin the initial floor via user_min_freq_req (matching 5.4's
+	 * df->min_freq = df->max_freq) so post_boot min_freq writes unpin it.
+	 */
 	if (!df->freq_table || !df->max_state) {
 		ret = -EINVAL;
 		goto err_qos;
 	}
-	{
+	if (dev_pm_qos_request_active(&df->user_min_freq_req)) {
 		unsigned long high = max(df->freq_table[0],
-					df->freq_table[df->max_state - 1]);
+					 df->freq_table[df->max_state - 1]);
+		unsigned long qos_min = df->vendor_native_qos_units ?
+					min_t(unsigned long, high, S32_MAX) :
+					high / HZ_PER_KHZ;
 
-		ret = devfreq_set_vendor_freq_limits(df, high, high);
+		ret = dev_pm_qos_update_request(&df->user_min_freq_req, qos_min);
+		if (ret < 0)
+			goto err_qos;
 	}
-	if (ret)
-		goto err_qos;
 
 	return 0;
 
@@ -658,7 +666,8 @@ static void gov_stop(struct devfreq *df)
 	struct bw_hwmon *hw = node->hw;
 
 	/* Do not retain the former governor's forced-high DDR vote. */
-	devfreq_set_vendor_freq_limits(df, 0, ULONG_MAX);
+	if (dev_pm_qos_request_active(&df->user_min_freq_req))
+		dev_pm_qos_update_request(&df->user_min_freq_req, 0);
 	sysfs_remove_group(&df->dev.kobj, node->attr_grp);
 	stop_monitor(df, true);
 	df->data = node->orig_data;
@@ -965,6 +974,7 @@ out:
 static struct devfreq_governor devfreq_gov_bw_hwmon = {
 	.name = "bw_hwmon",
 	.flags = DEVFREQ_GOV_FLAG_IMMUTABLE,
+	.attrs = DEVFREQ_GOV_ATTR_POLLING_INTERVAL,
 	.get_target_freq = devfreq_bw_hwmon_get_freq,
 	.event_handler = devfreq_bw_hwmon_ev_handler,
 };

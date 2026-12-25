@@ -72,6 +72,7 @@ struct ddr_stats_data {
 struct ddr_stats_kobj_attr {
 	struct kobject *kobj;
 	struct kobj_attribute ka;
+	struct kobj_attribute ka_votes;
 	struct ddr_stats_platform_data *pd;
 };
 
@@ -366,6 +367,32 @@ static ssize_t ddr_stats_show(struct kobject *kobj,
 	return length;
 }
 
+static ssize_t ddr_ss_votes_show(struct kobject *kobj,
+			struct kobj_attribute *attr, char *buf)
+{
+	struct ddr_stats_ss_vote_info votes[MAX_DRV];
+	ssize_t len = 0;
+	int ret, i;
+
+	ret = ddr_stats_get_ss_vote_info(MAX_DRV, votes);
+	if (ret)
+		return ret;
+
+	for (i = 0; i < MAX_DRV; i++) {
+		if (votes[i].ab == DRV_ABSENT)
+			len += scnprintf(buf + len, PAGE_SIZE - len,
+					"DRV%02d: ABSENT\n", i);
+		else if (votes[i].ab == DRV_INVALID)
+			len += scnprintf(buf + len, PAGE_SIZE - len,
+					"DRV%02d: INVALID\n", i);
+		else
+			len += scnprintf(buf + len, PAGE_SIZE - len,
+					"DRV%02d: ab=%u ib=%u\n",
+					i, votes[i].ab, votes[i].ib);
+	}
+	return len;
+}
+
 static int ddr_stats_create_sysfs(struct platform_device *pdev,
 				struct ddr_stats_platform_data *pd)
 {
@@ -394,7 +421,16 @@ static int ddr_stats_create_sysfs(struct platform_device *pdev,
 	ddr_stats_ka->ka.show = ddr_stats_show;
 	ddr_stats_ka->ka.store = NULL;
 
+	sysfs_attr_init(&ddr_stats_ka->ka_votes.attr);
+	ddr_stats_ka->ka_votes.attr.mode = 0444;
+	ddr_stats_ka->ka_votes.attr.name = "ss_votes";
+	ddr_stats_ka->ka_votes.show = ddr_ss_votes_show;
+	ddr_stats_ka->ka_votes.store = NULL;
+
 	platform_set_drvdata(pdev, ddr_stats_ka);
+
+	if (pd->read_ddr_vote)
+		(void)sysfs_create_file(ddr_stats_kobj, &ddr_stats_ka->ka_votes.attr);
 
 	return sysfs_create_file(ddr_stats_kobj, &ddr_stats_ka->ka.attr);
 }
@@ -494,6 +530,7 @@ static void ddr_stats_remove(struct platform_device *pdev)
 	if (ddr_pdata->read_ddr_vote)
 		mbox_free_channel(ddr_stats_ka->pd->stats_mbox_ch);
 
+	sysfs_remove_file(ddr_stats_ka->kobj, &ddr_stats_ka->ka_votes.attr);
 	sysfs_remove_file(ddr_stats_ka->kobj, &ddr_stats_ka->ka.attr);
 	kobject_put(ddr_stats_ka->kobj);
 	platform_set_drvdata(pdev, NULL);

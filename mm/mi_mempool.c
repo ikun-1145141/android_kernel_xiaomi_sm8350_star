@@ -49,7 +49,7 @@ static struct mi_pool_class pools[MI_POOL_CLASSES] = {
 };
 static DEFINE_SPINLOCK(pool_lock);
 static DEFINE_MUTEX(pool_config_lock);
-static bool pool_ready, pool_enabled = true;
+static bool pool_ready, pool_enabled = false;
 static unsigned int pool_scene;
 static unsigned int threshold_mb = 64;
 static unsigned long refill_after;
@@ -495,7 +495,8 @@ static int __init mi_mempool_init(void)
 	shrinker_register(s);
 	refill_after = jiffies;
 	WRITE_ONCE(pool_ready, true);
-	schedule_delayed_work(&pool_work, msecs_to_jiffies(MI_POOL_DELAY_MS));
+	if (READ_ONCE(pool_enabled))
+		schedule_delayed_work(&pool_work, msecs_to_jiffies(MI_POOL_DELAY_MS));
 	pr_info("mi_mempool: native bounded page reserve ready\n");
 	return 0;
 }

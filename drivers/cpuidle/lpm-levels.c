@@ -1131,17 +1131,23 @@ unlock_return:
 }
 
 
-static inline void cpu_prepare(struct lpm_cpu *cpu, int cpu_index,
+static inline int cpu_prepare(struct lpm_cpu *cpu, int cpu_index,
 				bool from_idle)
 {
 	struct lpm_cpu_level *level = &cpu->levels[cpu_index];
 
 	if (from_idle && (level->use_bc_timer ||
-			  cpu_index >= cpu->parent->min_child_level))
-		tick_broadcast_enter();
+			  cpu_index >= cpu->parent->min_child_level)) {
+		int ret = tick_broadcast_enter();
+
+		if (ret)
+			return ret;
+	}
 
 	if (from_idle && level->is_reset)
 		cpu_pm_enter();
+
+	return 0;
 }
 
 static inline void cpu_unprepare(struct lpm_cpu *cpu, int cpu_index,
@@ -1157,7 +1163,8 @@ static inline void cpu_unprepare(struct lpm_cpu *cpu, int cpu_index,
 		cpu_pm_exit();
 }
 
-static u32 get_cluster_id(struct lpm_cluster *cluster, int *aff_lvl)
+static u32 get_cluster_id(struct lpm_cluster *cluster, int *aff_lvl,
+			  bool from_idle)
 {
 	u32 state_id = 0;
 
@@ -1169,14 +1176,23 @@ static u32 get_cluster_id(struct lpm_cluster *cluster, int *aff_lvl)
 			   &cluster->child_cpus))
 		goto out;
 
-	state_id = get_cluster_id(cluster->parent, aff_lvl);
+	state_id = get_cluster_id(cluster->parent, aff_lvl, from_idle);
 	if (cluster->last_level != cluster->default_level) {
 		struct lpm_cluster_level *level =
 			&cluster->levels[cluster->last_level];
 
 		state_id |= (level->psci_id & cluster->psci_mode_mask)
 			<< cluster->psci_mode_shift;
-		(*aff_lvl)++;
+
+		/*
+		 * We may have updated the broadcast timers, update
+		 * the wakeup value by reading the bc timer directly.
+		 */
+		if (level->notify_rpm)
+			if (sys_pm_ops && sys_pm_ops->update_wakeup)
+				sys_pm_ops->update_wakeup(from_idle);
+		if (cluster->psci_mode_shift)
+			(*aff_lvl)++;
 	}
 out:
 	spin_unlock(&cluster->sync_lock);
@@ -1207,7 +1223,7 @@ static int psci_enter_sleep(struct lpm_cpu *cpu, int idx, bool from_idle)
 		return 0;
 	}
 
-	state_id = get_cluster_id(cpu->parent, &affinity_level);
+	state_id = get_cluster_id(cpu->parent, &affinity_level, from_idle);
 	power_state = PSCI_POWER_STATE(cpu->levels[idx].is_reset);
 	affinity_level = PSCI_AFFINITY_LEVEL(affinity_level);
 	state_id |= power_state | affinity_level |
@@ -1233,7 +1249,20 @@ static int lpm_cpuidle_enter(struct cpuidle_device *dev,
 	/* Read the timer from the CPU that is entering idle */
 	per_cpu(next_hrtimer, dev->cpu) = tick_nohz_get_next_hrtimer();
 
-	cpu_prepare(cpu, idx, true);
+	ret = cpu_prepare(cpu, idx, true);
+	if (ret) {
+		dev->last_residency_ns = 0;
+		trace_cpu_idle_exit(idx, ret);
+		if (lpm_prediction && cpu->lpm_prediction) {
+			histtimer_cancel();
+			clusttimer_cancel();
+		}
+		if (cpu->bias) {
+			biastimer_cancel();
+			cpu->bias = 0;
+		}
+		return ret;
+	}
 	cluster_prepare(cpu->parent, cpumask, idx, true, start_time);
 
 	trace_cpu_idle_enter(idx);
@@ -1287,10 +1316,12 @@ static int lpm_cpuidle_s2idle(struct cpuidle_device *dev,
 		return -EPERM;
 	}
 
-	cpu_prepare(cpu, idx, true);
+	ret = cpu_prepare(cpu, idx, true);
+	if (ret)
+		return ret;
 	cluster_prepare(cpu->parent, cpumask, idx, false, 0);
 
-	ret = psci_enter_sleep(cpu, idx, true);
+	ret = psci_enter_sleep(cpu, idx, false);
 	success = (ret == 0);
 
 	cluster_unprepare(cpu->parent, cpumask, idx, false, 0, success);
@@ -1325,7 +1356,7 @@ static u32 get_cpus_qos(const struct cpumask *mask)
 	u32 latency = PM_QOS_CPU_LATENCY_DEFAULT_VALUE;
 
 	for_each_cpu(cpu, mask) {
-		int value;
+		s64 value;
 
 		if (check_cpu_isolated(cpu))
 			continue;
@@ -1340,67 +1371,105 @@ static int lpm_cpuidle_select(struct cpuidle_driver *drv,
 			      struct cpuidle_device *dev, bool *stop_tick)
 {
 	struct lpm_cpu *cpu = per_cpu(cpu_lpm, dev->cpu);
-	u32 next_event_us, latency_us, timer_us = 0;
+	ktime_t delta_next;
+	int best_level = 0;
+	u32 latency_us;
 	s64 sleep_us;
-	u64 predicted;
-	int best_level = 0, idx_restrict = -1, i;
-	u32 idx_restrict_time = 0, ipi_predicted = 0;
-	struct lpm_cluster *cluster;
+	int i, idx_restrict;
+	u32 lvl_latency_us = 0;
+	u64 predicted = 0;
+	u32 htime = 0, idx_restrict_time = 0, ipi_predicted = 0;
+	u32 next_wakeup_us;
+	u32 min_residency, max_residency;
+	struct power_params *pwr_params;
 
 	if (!cpu)
 		return 0;
 
-	next_event_us = get_next_event(cpu);
-	sleep_us = next_event_us;
+	latency_us = get_cpus_qos(cpumask_of(dev->cpu));
+	sleep_us = ktime_to_us(tick_nohz_get_sleep_length(&delta_next));
+
 	if (lpm_disallowed(sleep_us, dev->cpu, cpu)) {
 		if (cpu->bias)
 			biastimer_start(min_t(u64, cpu->bias, U32_MAX));
-		return 0;
+		goto done_select;
 	}
 
-	latency_us = get_cpus_qos(&cpu->related_cpus);
-	predicted = lpm_cpuidle_predict(dev, cpu, &idx_restrict,
-					&idx_restrict_time, &ipi_predicted);
-	if (predicted || idx_restrict_time) {
-		u64 prediction_us = predicted ? predicted : idx_restrict_time;
-		u64 adjust_us = ipi_predicted ? DEFAULT_IPI_TIMER_ADD : cpu->tmr_add;
-
-		timer_us = min_t(u64, prediction_us + adjust_us, U32_MAX);
-		if (timer_us)
-			histtimer_start(timer_us);
-		for (cluster = cpu->parent; cluster; cluster = cluster->parent) {
-			if (cluster->lpm_prediction) {
-				u64 cluster_timer = min_t(u64,
-					prediction_us + cluster->tmr_add, U32_MAX);
-
-				if (cluster_timer)
-					clusttimer_start(cluster, cluster_timer);
-			}
-		}
-		if (prediction_us < sleep_us)
-			sleep_us = prediction_us;
-	}
+	next_wakeup_us = min_t(s64, sleep_us, U32_MAX);
+	idx_restrict = cpu->nlevels + 1;
 
 	for (i = 0; i < cpu->nlevels; i++) {
-		struct lpm_cpu_level *level = &cpu->levels[i];
-		u32 level_latency = level->pwr.entry_latency +
-				    level->pwr.exit_latency;
-
 		if (!lpm_cpu_mode_allow(dev->cpu, i, true))
 			continue;
-		if (latency_us < level_latency)
+
+		pwr_params = &cpu->levels[i].pwr;
+		lvl_latency_us = pwr_params->exit_latency;
+		min_residency = pwr_params->min_residency;
+		max_residency = pwr_params->max_residency;
+
+		if (latency_us < lvl_latency_us)
+			break;
+
+		if (!i && !check_cpu_isolated(dev->cpu)) {
+			/*
+			 * If the next_wakeup_us itself is not sufficient for
+			 * deeper low power modes than clock gating do not
+			 * call prediction.
+			 */
+			if (next_wakeup_us > max_residency) {
+				predicted = lpm_cpuidle_predict(dev, cpu,
+					&idx_restrict, &idx_restrict_time,
+					&ipi_predicted);
+				if (predicted && (predicted < min_residency))
+					predicted = min_residency;
+			} else {
+				invalidate_predict_history(dev);
+			}
+		}
+
+		if (i >= idx_restrict)
 			break;
 
 		best_level = i;
-		if (sleep_us <= level->pwr.min_residency)
+
+		if (predicted ? (predicted <= max_residency)
+			: (next_wakeup_us <= max_residency))
 			break;
 	}
 
-	if (idx_restrict >= 0 && idx_restrict_time &&
-	    best_level >= idx_restrict && sleep_us <= idx_restrict_time)
-		best_level = idx_restrict - 1;
+	/*
+	 * Start timer to avoid staying in shallower mode forever
+	 * in case of misprediction.
+	 */
+	pwr_params = &cpu->levels[best_level].pwr;
+	min_residency = pwr_params->min_residency;
+	max_residency = pwr_params->max_residency;
 
-	trace_cpu_power_select(best_level, sleep_us, latency_us, next_event_us);
+	if ((predicted || (idx_restrict != cpu->nlevels + 1)) &&
+	    (best_level < (cpu->nlevels - 1))) {
+		u64 tmp = predicted + cpu->tmr_add;
+
+		if (lpm_ipi_prediction && cpu->ipi_prediction)
+			tmp += DEFAULT_IPI_TIMER_ADD;
+		if (!predicted)
+			htime = idx_restrict_time;
+		else if (tmp > max_residency)
+			htime = max_residency;
+		else
+			htime = tmp;
+
+		if (htime && (next_wakeup_us > htime) &&
+		    ((next_wakeup_us - htime) > max_residency))
+			histtimer_start(htime);
+	}
+
+done_select:
+	trace_cpu_power_select(best_level,
+			       sleep_us < 0 ? 0 : min_t(s64, sleep_us, U32_MAX),
+			       latency_us, cpu->bias);
+	trace_cpu_pred_select(idx_restrict_time ? 2 : (ipi_predicted ?
+			      3 : (predicted ? 1 : 0)), predicted, htime);
+
 	return best_level;
 }
 
@@ -1590,7 +1659,9 @@ static int lpm_suspend_enter(suspend_state_t state)
 		pr_err("Failed suspend\n");
 		return -EINVAL;
 	}
-	cpu_prepare(lpm_cpu, idx, false);
+	ret = cpu_prepare(lpm_cpu, idx, false);
+	if (ret)
+		return ret;
 	cluster_prepare(cluster, cpumask, idx, false, 0);
 
 	disable_rimps_timer(lpm_cpu);

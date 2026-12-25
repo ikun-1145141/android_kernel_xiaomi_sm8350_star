@@ -211,6 +211,7 @@ struct devfreq {
 	unsigned long vendor_min_freq;
 	unsigned long vendor_max_freq;
 	bool vendor_freq_limits_valid;
+	bool vendor_native_qos_units;
 	unsigned long scaling_min_freq;
 	unsigned long scaling_max_freq;
 	bool stop_polling;
