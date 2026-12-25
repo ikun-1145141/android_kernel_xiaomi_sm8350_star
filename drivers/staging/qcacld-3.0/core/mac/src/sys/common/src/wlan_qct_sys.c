@@ -56,25 +56,24 @@ QDF_STATUS sys_build_message_header(SYS_MSG_ID msg_id,
  *
  * Return: QDF_STATUS
  */
-#ifdef QDF_ENABLE_TRACING
 static QDF_STATUS umac_stop_complete_cb(struct scheduler_msg *msg)
 {
-	qdf_event_t *stop_evt = msg->bodyptr;
-	QDF_STATUS qdf_status = qdf_event_set(stop_evt);
+	QDF_STATUS qdf_status;
 
+	if (!msg || !msg->bodyptr)
+		return QDF_STATUS_E_INVAL;
+
+	qdf_status = qdf_event_set(msg->bodyptr);
 	QDF_ASSERT(QDF_IS_STATUS_SUCCESS(qdf_status));
 
 	return qdf_status;
 }
-#else
-static QDF_STATUS umac_stop_complete_cb(struct scheduler_msg *msg)
-{
-	return QDF_STATUS_SUCCESS;
-}
-#endif
 
 static inline QDF_STATUS umac_stop_flush_cb(struct scheduler_msg *msg)
 {
+	if (msg && msg->bodyptr)
+		qdf_event_set(msg->bodyptr);
+
 	return QDF_STATUS_SUCCESS;
 }
 
@@ -88,6 +87,7 @@ static inline QDF_STATUS umac_stop_flush_cb(struct scheduler_msg *msg)
 QDF_STATUS umac_stop(void)
 {
 	QDF_STATUS qdf_status = QDF_STATUS_SUCCESS;
+	QDF_STATUS destroy_status;
 	struct scheduler_msg umac_stop_msg;
 
 	/* Initialize the stop event */
@@ -108,16 +108,21 @@ QDF_STATUS umac_stop(void)
 	qdf_status = scheduler_post_message(QDF_MODULE_ID_SYS,
 					    QDF_MODULE_ID_SYS,
 					    QDF_MODULE_ID_SYS, &umac_stop_msg);
-	if (!QDF_IS_STATUS_SUCCESS(qdf_status))
+	if (QDF_IS_STATUS_ERROR(qdf_status)) {
+		QDF_TRACE(QDF_MODULE_ID_SYS, QDF_TRACE_LEVEL_ERROR,
+			  "%s: failed to post UMAC_STOP msg: %d",
+			  __func__, qdf_status);
 		qdf_status = QDF_STATUS_E_BADMSG;
+	} else {
+		qdf_status = qdf_wait_single_event(&g_stop_evt,
+						   SYS_STOP_TIMEOUT);
+		QDF_ASSERT(QDF_IS_STATUS_SUCCESS(qdf_status));
+	}
 
-	qdf_status = qdf_wait_single_event(&g_stop_evt, SYS_STOP_TIMEOUT);
-	QDF_ASSERT(QDF_IS_STATUS_SUCCESS(qdf_status));
+	destroy_status = qdf_event_destroy(&g_stop_evt);
+	QDF_ASSERT(QDF_IS_STATUS_SUCCESS(destroy_status));
 
-	qdf_status = qdf_event_destroy(&g_stop_evt);
-	QDF_ASSERT(QDF_IS_STATUS_SUCCESS(qdf_status));
-
-	return qdf_status;
+	return QDF_IS_STATUS_SUCCESS(qdf_status) ? destroy_status : qdf_status;
 }
 
 /**
@@ -158,13 +163,16 @@ static QDF_STATUS sys_mc_process_msg(struct scheduler_msg *pMsg)
 				QDF_TRACE(QDF_MODULE_ID_SYS,
 					QDF_TRACE_LEVEL_ERROR,
 					"%s: Invalid mac_handle", __func__);
+				if (pMsg->callback)
+					qdf_status = pMsg->callback(pMsg);
 				break;
 			}
 			qdf_status = sme_stop(mac_handle);
 			QDF_ASSERT(QDF_IS_STATUS_SUCCESS(qdf_status));
 			qdf_status = mac_stop(mac_handle);
 			QDF_ASSERT(QDF_IS_STATUS_SUCCESS(qdf_status));
-			qdf_status = pMsg->callback(pMsg);
+			if (pMsg->callback)
+				qdf_status = pMsg->callback(pMsg);
 			break;
 		case SYS_MSG_ID_DATA_STALL_MSG:
 			if (pMsg->callback)

@@ -1147,17 +1147,29 @@ static int cam_soc_util_request_gpio_table(
 			gpio_tbl[i].gpio, gpio_tbl[i].flags);
 	}
 	if (gpio_en) {
+		int err = 0;
+
 		for (i = 0; i < size; i++) {
 			rc = gpio_request_one(gpio_tbl[i].gpio,
 				gpio_tbl[i].flags, gpio_tbl[i].label);
 			if (rc) {
-				CAM_ERR(CAM_UTIL, "GPIO %d (%s) request failed: %d",
-					gpio_tbl[i].gpio, gpio_tbl[i].label, rc);
-				while (i--)
-					gpio_free(gpio_tbl[i].gpio);
-				return rc;
+				/*
+				 * Match 5.4 warn-and-continue behavior for
+				 * -EINVAL/-EBUSY under 6.18 pinctrl-msm
+				 * (.strict = true) so mux-owned pins do not
+				 * abort platform resource acquisition.
+				 */
+				CAM_ERR(CAM_UTIL,
+					"GPIO %d (%s) request failed: %d%s",
+					gpio_tbl[i].gpio, gpio_tbl[i].label,
+					rc,
+					(rc == -EINVAL || rc == -EBUSY) ?
+					" (continuing)" : "");
+				if (rc != -EINVAL && rc != -EBUSY)
+					err = rc;
 			}
 		}
+		rc = err;
 	} else {
 		for (i = size; i > 0; i--)
 			gpio_free(gpio_tbl[i - 1].gpio);

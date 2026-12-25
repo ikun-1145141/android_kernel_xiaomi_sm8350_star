@@ -90,13 +90,13 @@ static int cam_mem_util_map_cpu_va(struct dma_buf *dmabuf,
 		return rc;
 	}
 
-	rc = dma_buf_vmap(dmabuf, &map);
+	rc = dma_buf_vmap_unlocked(dmabuf, &map);
 	if (rc || map.is_iomem || iosys_map_is_null(&map)) {
 		CAM_ERR(CAM_MEM, "kernel map fail rc=%d", rc);
 		*vaddr = 0;
 		*len = 0;
 		if (!rc && map.is_iomem)
-			dma_buf_vunmap(dmabuf, &map);
+			dma_buf_vunmap_unlocked(dmabuf, &map);
 		if (!rc)
 			rc = -EOPNOTSUPP;
 		goto fail;
@@ -124,7 +124,7 @@ static int cam_mem_util_unmap_cpu_va(struct dma_buf *dmabuf,
 	{
 		struct iosys_map map = IOSYS_MAP_INIT_VADDR((void *)(uintptr_t)vaddr);
 
-		dma_buf_vunmap(dmabuf, &map);
+		dma_buf_vunmap_unlocked(dmabuf, &map);
 	}
 
 	/*

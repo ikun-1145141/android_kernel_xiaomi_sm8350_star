@@ -26,9 +26,8 @@
 #include <dsp/apr_mius.h>
 #include <linux/iio/iio.h>
 #include <linux/iio/sysfs.h>
-#include <linux/iio/trigger.h>
 #include <linux/iio/buffer.h>
-#include <linux/iio/triggered_buffer.h>
+#include <linux/iio/kfifo_buf.h>
 #include <linux/regulator/driver.h>
 #include <linux/regulator/consumer.h>
 #include <linux/of_irq.h>
@@ -97,35 +96,6 @@ static const struct iio_buffer_setup_ops us_buffer_setup_ops = {
 	.predisable = us_buffer_predisable,
 };
 
-static const struct iio_trigger_ops us_sensor_trigger_ops = {
-	//.owner = THIS_MODULE,
-};
-
-static int us_setup_trigger_sensor(struct iio_dev *indio_dev)
-{
-	struct iio_trigger *trigger;
-	int ret;
-
-	trigger = iio_trigger_alloc(indio_dev->dev.parent, "%s-dev%d",
-		indio_dev->name, iio_device_id(indio_dev));
-	if (!trigger)
-		return -ENOMEM;
-
-	trigger->dev.parent = indio_dev->dev.parent;
-	trigger->ops = &us_sensor_trigger_ops;
-	ret = iio_trigger_register(trigger);
-	if (ret < 0)
-		goto exit_free_trigger;
-
-	indio_dev->trig = trigger;
-
-	return 0;
-
-exit_free_trigger:
-	iio_trigger_free(trigger);
-	return ret;
-}
-
 int us_afe_callback(int data)
 {
 	int ret;
@@ -157,7 +127,7 @@ static ssize_t us_show_dump_output(struct device *dev,
 	struct us_prox_data *data;
 	unsigned long value;
 
-	data = *((struct us_prox_data **)iio_priv(dev_get_drvdata(dev)));
+	data = *((struct us_prox_data **)iio_priv(dev_to_iio_dev(dev)));
 
 	mutex_lock(&data->mutex);
 	value = data->raw_data;
@@ -169,7 +139,7 @@ static ssize_t us_show_dump_output(struct device *dev,
 static ssize_t us_store_dump_output(struct device *dev,
 		struct device_attribute *attr, const char *buf, size_t size)
 {
-	return 0;
+	return size;
 }
 
 static DEVICE_ATTR(dump_output, S_IWUSR | S_IRUGO,
@@ -209,31 +179,22 @@ static int us_proximity_iio_setup(struct us_prox_data *data)
 	idev->dev.parent = &(data->pdev->dev);
 	idev->info = &us_proximity_info;
 	idev->name = US_PROX_IIO_NAME;
-	idev->modes = INDIO_DIRECT_MODE;
+	idev->modes = INDIO_DIRECT_MODE | INDIO_BUFFER_SOFTWARE;
 
 	priv_data = iio_priv(idev);
 	*priv_data = data;
-	ret = iio_triggered_buffer_setup(idev, NULL, NULL,
-					&us_buffer_setup_ops);
+	ret = devm_iio_kfifo_buffer_setup(&data->pdev->dev, idev,
+					  &us_buffer_setup_ops);
 	if (ret < 0)
 		goto free_iio_p;
-
-	ret = us_setup_trigger_sensor(idev);
-	if (ret < 0)
-		goto free_buffer_p;
 
 	ret = iio_device_register(idev);
 	if (ret) {
 		pr_err("Proximity IIO register fail\n");
-		goto free_trigger_p;
+		goto free_iio_p;
 	}
 	return ret;
 
-free_trigger_p:
-	iio_trigger_unregister(idev->trig);
-	iio_trigger_free(idev->trig);
-free_buffer_p:
-	iio_triggered_buffer_cleanup(idev);
 free_iio_p:
 	data->prox_idev = NULL;
 	iio_device_free(idev);
@@ -244,9 +205,6 @@ free_iio_p:
 static int us_proximity_teardown(struct us_prox_data *data)
 {
 	iio_device_unregister(data->prox_idev);
-	iio_trigger_unregister(data->prox_idev->trig);
-	iio_trigger_free(data->prox_idev->trig);
-	iio_triggered_buffer_cleanup(data->prox_idev);
 	iio_device_free(data->prox_idev);
 
 	return 0;

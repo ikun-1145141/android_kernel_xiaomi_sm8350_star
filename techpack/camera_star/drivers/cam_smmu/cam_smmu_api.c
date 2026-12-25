@@ -1919,7 +1919,7 @@ static int cam_smmu_map_buffer_validate(struct dma_buf *buf,
 	long microsec = 0;
 
 	if (IS_ERR_OR_NULL(buf)) {
-		rc = PTR_ERR(buf);
+		rc = IS_ERR(buf) ? PTR_ERR(buf) : -EINVAL;
 		CAM_ERR(CAM_SMMU,
 			"Error: dma get buf failed. rc = %d", rc);
 		goto err_out;
@@ -1936,7 +1936,7 @@ static int cam_smmu_map_buffer_validate(struct dma_buf *buf,
 
 	attach = dma_buf_attach(buf, iommu_cb_set.cb_info[idx].dev);
 	if (IS_ERR_OR_NULL(attach)) {
-		rc = PTR_ERR(attach);
+		rc = IS_ERR(attach) ? PTR_ERR(attach) : -ENOMEM;
 		CAM_ERR(CAM_SMMU, "Error: dma buf attach failed");
 		goto err_put;
 	}
@@ -1995,7 +1995,7 @@ static int cam_smmu_map_buffer_validate(struct dma_buf *buf,
 
 		table = dma_buf_map_attachment_unlocked(attach, dma_dir);
 		if (IS_ERR_OR_NULL(table)) {
-			rc = PTR_ERR(table);
+			rc = IS_ERR(table) ? PTR_ERR(table) : -ENOMEM;
 			CAM_ERR(CAM_SMMU,
 				"Error: dma map attachment failed, size=%zu",
 				buf->size);
@@ -2742,7 +2742,7 @@ static int cam_smmu_map_stage2_buffer_and_add_to_list(int idx, int ion_fd,
 		CAM_ERR(CAM_SMMU,
 			"Error: dma buf get failed, idx=%d, ion_fd=%d",
 			idx, ion_fd);
-		rc = PTR_ERR(dmabuf);
+		rc = IS_ERR(dmabuf) ? PTR_ERR(dmabuf) : -EINVAL;
 		goto err_out;
 	}
 
@@ -2756,7 +2756,7 @@ static int cam_smmu_map_stage2_buffer_and_add_to_list(int idx, int ion_fd,
 		CAM_ERR(CAM_SMMU,
 			"Error: dma buf attach failed, idx=%d, ion_fd=%d",
 			idx, ion_fd);
-		rc = PTR_ERR(attach);
+		rc = IS_ERR(attach) ? PTR_ERR(attach) : -ENOMEM;
 		goto err_put;
 	}
 
@@ -2765,7 +2765,7 @@ static int cam_smmu_map_stage2_buffer_and_add_to_list(int idx, int ion_fd,
 	table = dma_buf_map_attachment_unlocked(attach, dma_dir);
 	if (IS_ERR_OR_NULL(table)) {
 		CAM_ERR(CAM_SMMU, "Error: dma buf map attachment failed");
-		rc = PTR_ERR(table);
+		rc = IS_ERR(table) ? PTR_ERR(table) : -ENOMEM;
 		goto err_detach;
 	}
 

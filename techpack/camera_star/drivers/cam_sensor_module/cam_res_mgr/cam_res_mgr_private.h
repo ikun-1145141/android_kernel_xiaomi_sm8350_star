@@ -115,6 +115,7 @@ struct cam_res_mgr {
 
 	enum pinctrl_status     pstatus;
 	struct pinctrl         *pinctrl;
+	struct pinctrl_state   *cur_pctrl_state;
 	struct cam_pinctrl_res  pctrl_res[MAX_SHARED_PCTRL_GPIO_SIZE];
 
 	struct list_head        gpio_res_list;
