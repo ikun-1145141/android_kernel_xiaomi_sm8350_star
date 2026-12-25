@@ -70,7 +70,7 @@ fi
 "$root/scripts/config" --file "$out/.config" \
     --set-str LOCALVERSION "$localversion" \
     --disable LOCALVERSION_AUTO \
-    --set-str CMDLINE "cgroup_disable=pressure mitigations=off sched_proxy_exec=0 androidboot.selinux=permissive" \
+    --set-str CMDLINE "cgroup_disable=pressure mitigations=off sched_proxy_exec=0" \
     --enable CMDLINE_EXTEND \
     --disable VENUS_BOOTTRACE \
     --disable WERROR \
