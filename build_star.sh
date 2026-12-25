@@ -57,9 +57,12 @@ echo "rustc: $(command -v rustc) ($(rustc --version))"
 
 args=(-C "$root" O="$out" ARCH=arm64 LLVM=1 LLVM_IAS=1 PAHOLE="$pahole_cmd" LOCALVERSION=)
 jobs=${JOBS:-$(nproc)}
-# yyyymmdd placeholder is replaced with the build date
-build_date=${STAR_BUILD_DATE:-$(date +%Y%m%d)}
-localversion=${STAR_LOCALVERSION:-"-android17-${build_date}-ikun-NekoMake-star-abogki576585092-4k"}
+# yymmdd placeholder is replaced with the build date (utsrelease max 64 chars)
+build_date=${STAR_BUILD_DATE:-$(date +%y%m%d)}
+if [[ ${#build_date} -eq 8 && $build_date =~ ^[0-9]{8}$ ]]; then
+    build_date=${build_date: -6}
+fi
+localversion=${STAR_LOCALVERSION:-"-android17-5-${build_date}-ikun-NekoMake-star-abogki576585092-4k"}
 
 if [[ -f "$root/configs/star_6.18.65_verified.config" && ${REGEN_STAR_CONFIG:-0} != 1 ]]; then
     cp "$root/configs/star_6.18.65_verified.config" "$out/.config"
