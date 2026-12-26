@@ -20,6 +20,9 @@
 #include <linux/compat.h>
 #include <linux/iversion.h>
 
+#ifdef CONFIG_KSU_SUSFS
+#include <linux/susfs_def.h>
+#endif // #ifdef CONFIG_KSU_SUSFS
 #include <linux/uaccess.h>
 #include <asm/unistd.h>
 
@@ -27,6 +30,12 @@
 
 #include "internal.h"
 #include "mount.h"
+
+#ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
+extern bool susfs_is_inode_sus_kstat(struct inode *inode, bool *out_is_fuse);
+extern void susfs_sus_kstat_spoof_generic_fillattr(struct inode *inode, struct kstat *stat, u32 result_mask);
+extern u64 susfs_get_non_sus_mnt_id_unique_from_mnt(struct mount *orig_mnt);
+#endif // #ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
 
 /**
  * fill_mg_cmtime - Fill in the mtime and ctime and flag ctime as QUERIED
@@ -211,6 +220,18 @@ int vfs_getattr_nosec(const struct path *path, struct kstat *stat,
 				  STATX_ATTR_VERITY);
 
 	idmap = mnt_idmap(path->mnt);
+#ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
+	if (susfs_is_current_app_uid()) {
+		bool is_fuse = false;
+		if (susfs_is_inode_sus_kstat(d_backing_inode(path->dentry), &is_fuse)) {
+			stat->mnt_id = real_mount(path->mnt)->mnt_id;
+			if (!is_fuse)
+				stat->result_mask |= STATX_SUS_KSTAT;
+			else
+				stat->result_mask |= STATX_SUS_KSTAT_FUSE;
+		}
+	}
+#endif // #ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
 	if (inode->i_op->getattr) {
 		int ret;
 
@@ -221,6 +242,12 @@ int vfs_getattr_nosec(const struct path *path, struct kstat *stat,
 	} else {
 		generic_fillattr(idmap, request_mask, inode, stat);
 	}
+#ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
+	if (stat->result_mask & STATX_SUS_KSTAT)
+		susfs_sus_kstat_spoof_generic_fillattr(inode, stat, STATX_SUS_KSTAT);
+	else if (stat->result_mask & STATX_SUS_KSTAT_FUSE)
+		susfs_sus_kstat_spoof_generic_fillattr(inode, stat, STATX_SUS_KSTAT_FUSE);
+#endif // #ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
 
 	/*
 	 * If this is a block device inode, override the filesystem attributes
@@ -304,6 +331,19 @@ static int vfs_statx_path(const struct path *path, int flags, struct kstat *stat
 	if (error)
 		return error;
 
+#ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
+	if (stat->result_mask & (STATX_SUS_KSTAT_FUSE | STATX_SUS_KSTAT)) {
+		stat->result_mask &= ~(STATX_SUS_KSTAT_FUSE | STATX_SUS_KSTAT);
+		if (request_mask & STATX_MNT_ID_UNIQUE) {
+			stat->mnt_id = susfs_get_non_sus_mnt_id_unique_from_mnt(real_mount(path->mnt));
+			stat->result_mask |= STATX_MNT_ID_UNIQUE;
+		} else {
+			stat->result_mask |= STATX_MNT_ID;
+		}
+		goto bypass_orig_flow;
+	}
+#endif // #ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
+
 	if (request_mask & STATX_MNT_ID_UNIQUE) {
 		stat->mnt_id = real_mount(path->mnt)->mnt_id_unique;
 		stat->result_mask |= STATX_MNT_ID_UNIQUE;
@@ -312,6 +352,9 @@ static int vfs_statx_path(const struct path *path, int flags, struct kstat *stat
 		stat->result_mask |= STATX_MNT_ID;
 	}
 
+#ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
+bypass_orig_flow:
+#endif // #ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
 	if (path_mounted(path))
 		stat->attributes |= STATX_ATTR_MOUNT_ROOT;
 	stat->attributes_mask |= STATX_ATTR_MOUNT_ROOT;

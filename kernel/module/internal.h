@@ -423,6 +423,15 @@ static inline int check_modstruct_version(const struct load_info *info,
 
 static inline int same_magic(const char *amagic, const char *bmagic, bool has_crcs)
 {
+#ifdef CONFIG_MACH_XIAOMI_STAR
+	/*
+	 * Allow GKI LKM loaders (ksuinit / susfs_insmod) to match the
+	 * vermagic attribute tail when our 64-char kernel release name
+	 * exceeds the module's static .modinfo vermagic slot.
+	 */
+	amagic += strcspn(amagic, " ");
+	bmagic += strcspn(bmagic, " ");
+#endif
 	return strcmp(amagic, bmagic) == 0;
 }
 #endif /* CONFIG_MODVERSIONS */

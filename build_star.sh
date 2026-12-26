@@ -81,6 +81,9 @@ fi
     --enable MODULES \
     --enable MODULE_UNLOAD \
     --disable MODVERSIONS \
+    --enable BOOT_CONFIG \
+    --disable BOOT_CONFIG_FORCE \
+    --disable BOOT_CONFIG_EMBED \
     --enable KALLSYMS \
     --enable KALLSYMS_ALL \
     --enable KPROBES \
@@ -144,7 +147,18 @@ fi
     --disable ZRAM_DEF_COMP_LZORLE \
     --set-str ZRAM_DEF_COMP "lz4" \
     --set-str EXTRA_FIRMWARE "" \
-    --set-str EXTRA_FIRMWARE_DIR ""
+    --set-str EXTRA_FIRMWARE_DIR "" \
+    --enable KSU_SUSFS \
+    --enable KSU_SUSFS_SUS_PATH \
+    --enable KSU_SUSFS_SUS_MOUNT \
+    --enable KSU_SUSFS_SUS_KSTAT \
+    --enable KSU_SUSFS_SPOOF_UNAME \
+    --enable KSU_SUSFS_ENABLE_LOG \
+    --enable KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
+    --enable KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG \
+    --enable KSU_SUSFS_OPEN_REDIRECT \
+    --enable KSU_SUSFS_SUS_MAP \
+    --enable KSU_SUSFS_PRIORITY_UID_FILTER
 
 make "${args[@]}" olddefconfig
 
@@ -157,7 +171,7 @@ for line in cfg_path.read_text().splitlines():
     if line.startswith('CONFIG_') and '=' in line:
         k, v = line.split('=', 1)
         vals[k] = v
-        if k.startswith('CONFIG_KSU'):
+        if k == 'CONFIG_KSU' or (k.startswith('CONFIG_KSU_') and not k.startswith('CONFIG_KSU_SUSFS')):
             raise SystemExit(f'Unexpected built-in KSU config present: {line}')
     elif line.startswith('# CONFIG_') and line.endswith(' is not set'):
         vals[line[2:-11]] = 'n'
@@ -187,6 +201,8 @@ expected = {
     'CONFIG_MODULES': 'y',
     'CONFIG_MODULE_UNLOAD': 'y',
     'CONFIG_MODVERSIONS': 'n',
+    'CONFIG_BOOT_CONFIG': 'y',
+    'CONFIG_BOOT_CONFIG_FORCE': 'n',
     'CONFIG_KALLSYMS_ALL': 'y',
     'CONFIG_KPROBES': 'y',
     'CONFIG_KASAN': 'y',
@@ -205,6 +221,18 @@ expected = {
     'CONFIG_GKI_DYNAMIC_TASK_STRUCT_SIZE': 'y',
     'CONFIG_STACKTRACE_BUILD_ID': 'y',
     'CONFIG_DYNAMIC_DEBUG_CORE': 'y',
+    # Standalone SUSFS v2.4.0 invariants
+    'CONFIG_KSU_SUSFS': 'y',
+    'CONFIG_KSU_SUSFS_SUS_PATH': 'y',
+    'CONFIG_KSU_SUSFS_SUS_MOUNT': 'y',
+    'CONFIG_KSU_SUSFS_SUS_KSTAT': 'y',
+    'CONFIG_KSU_SUSFS_SPOOF_UNAME': 'y',
+    'CONFIG_KSU_SUSFS_ENABLE_LOG': 'y',
+    'CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS': 'y',
+    'CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG': 'y',
+    'CONFIG_KSU_SUSFS_OPEN_REDIRECT': 'y',
+    'CONFIG_KSU_SUSFS_SUS_MAP': 'y',
+    'CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER': 'y',
 }
 bad = {k: (w, vals.get(k, 'n')) for k, w in expected.items() if vals.get(k, 'n') != w}
 if bad:

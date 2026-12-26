@@ -1,0 +1,90 @@
+menu "SUSFS (Standalone)"
+
+config KSU_SUSFS
+	bool "Standalone SUSFS root-hiding support (LKM-independent)"
+	depends on THREAD_INFO_IN_TASK
+	default y
+	help
+	  Enable standalone SUSFS v2.4.0 support without built-in KernelSU.
+	  Compatible with any KSU LKM (ReSukiSU, BakaSU, official KernelSU)
+	  and the standard SUSFS-FOR-KERNELSU userspace module.
+
+config KSU_SUSFS_SUS_PATH
+	bool "Enable to hide suspicious path"
+	depends on KSU_SUSFS
+	default y
+	help
+	  Allow hiding the user-defined path and all its sub-paths from various
+	  system calls for app processes (uid % 100000 >= 10000).
+
+config KSU_SUSFS_SUS_MOUNT
+	bool "Enable to hide suspicious mounts"
+	depends on KSU_SUSFS
+	default y
+	help
+	  Automatically assign fake mnt_id and mnt_group_id for mounts created
+	  by root/su/ksu domains until /data/media/0/Android is decrypted, and
+	  allow hiding sus mounts from /proc/self/[mounts|mountinfo|mountstats].
+
+config KSU_SUSFS_SUS_KSTAT
+	bool "Enable to spoof suspicious kstat"
+	depends on KSU_SUSFS
+	default y
+	help
+	  Allow spoofing the kstat of user-defined file/directory for processes
+	  with (uid % 100000) >= 10000.
+
+config KSU_SUSFS_SPOOF_UNAME
+	bool "Enable to spoof uname"
+	depends on KSU_SUSFS
+	default y
+	help
+	  Allow spoofing the release and version strings returned by uname().
+
+config KSU_SUSFS_ENABLE_LOG
+	bool "Enable logging susfs log to kernel"
+	depends on KSU_SUSFS
+	default y
+	help
+	  Allow logging susfs messages to dmesg (toggleable at runtime).
+
+config KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS
+	bool "Enable to hide ksu and susfs symbols from /proc/kallsyms"
+	depends on KSU_SUSFS
+	default y
+	help
+	  Remove KSU and SUSFS symbols at link time so they are omitted from
+	  /proc/kallsyms while keeping all regular kernel symbols intact.
+
+config KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG
+	bool "Enable to spoof /proc/bootconfig (gki) or /proc/cmdline (non-gki)"
+	depends on KSU_SUSFS
+	default y
+	help
+	  Allow spoofing /proc/bootconfig content with a user-defined buffer.
+
+config KSU_SUSFS_OPEN_REDIRECT
+	bool "Enable to redirect a path to be opened with another path"
+	depends on KSU_SUSFS
+	default y
+	help
+	  Allow redirecting a target path to another user-defined path using
+	  a pre-defined UID scheme.
+
+config KSU_SUSFS_SUS_MAP
+	bool "Enable to hide mmapped real files from proc maps interfaces"
+	depends on KSU_SUSFS
+	default y
+	help
+	  Allow hiding mmapped real files from
+	  /proc/<pid>/[maps|smaps|smaps_rollup|map_files|mem|pagemap].
+
+config KSU_SUSFS_PRIORITY_UID_FILTER
+	bool "Enable hiding user-defined uids from priority syscalls"
+	depends on KSU_SUSFS
+	default y
+	help
+	  Allow hiding user-defined app UIDs from
+	  getpriority/setpriority/ioprio_get/ioprio_set syscalls.
+
+endmenu

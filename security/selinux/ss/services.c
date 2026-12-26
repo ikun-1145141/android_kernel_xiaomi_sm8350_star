@@ -71,6 +71,11 @@
 
 #include <trace/hooks/selinux.h>
 
+#ifdef CONFIG_KSU_SUSFS
+extern bool susfs_is_current_ksu_domain(void);
+extern void susfs_schedule_sid_refresh(void);
+#endif // #ifdef CONFIG_KSU_SUSFS
+
 struct selinux_policy_convert_data {
 	struct convert_context_args args;
 	struct sidtab_convert_params sidtab_params;
@@ -2256,11 +2261,21 @@ void selinux_policy_commit(struct selinux_load_state *load_state)
 			pr_info("SELinux: Enabling MLS support...\n");
 	}
 
+#ifdef CONFIG_KSU_SUSFS
+	if (susfs_is_current_ksu_domain() && oldpolicy) {
+		newpolicy->latest_granting = oldpolicy->latest_granting;
+		goto susfs_bypass_seqno;
+	}
+#endif // #ifdef CONFIG_KSU_SUSFS
+
 	/* Set latest granting seqno for new policy. */
 	if (oldpolicy)
 		newpolicy->latest_granting = oldpolicy->latest_granting + 1;
 	else
 		newpolicy->latest_granting = 1;
+#ifdef CONFIG_KSU_SUSFS
+susfs_bypass_seqno:
+#endif // #ifdef CONFIG_KSU_SUSFS
 	seqno = newpolicy->latest_granting;
 
 	/* Install the new policy. */
@@ -2293,6 +2308,9 @@ void selinux_policy_commit(struct selinux_load_state *load_state)
 
 	/* Notify others of the policy change */
 	selinux_notify_policy_change(seqno);
+#ifdef CONFIG_KSU_SUSFS
+	susfs_schedule_sid_refresh();
+#endif // #ifdef CONFIG_KSU_SUSFS
 }
 
 /**
@@ -3025,8 +3043,18 @@ int security_set_bools(u32 len, const int *values)
 	/* Re-evaluate the conditional rules in the copy */
 	evaluate_cond_nodes(&newpolicy->policydb);
 
+#ifdef CONFIG_KSU_SUSFS
+	if (susfs_is_current_ksu_domain()) {
+		newpolicy->latest_granting = oldpolicy->latest_granting;
+		goto susfs_bypass_bool_seqno;
+	}
+#endif // #ifdef CONFIG_KSU_SUSFS
+
 	/* Set latest granting seqno for new policy */
 	newpolicy->latest_granting = oldpolicy->latest_granting + 1;
+#ifdef CONFIG_KSU_SUSFS
+susfs_bypass_bool_seqno:
+#endif // #ifdef CONFIG_KSU_SUSFS
 	seqno = newpolicy->latest_granting;
 
 	/* Install the new policy */

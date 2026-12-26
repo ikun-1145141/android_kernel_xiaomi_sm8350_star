@@ -47,6 +47,12 @@
 #undef CREATE_TRACE_POINTS
 #include <trace/hooks/avc.h>
 
+#ifdef CONFIG_KSU_SUSFS
+extern u32 susfs_priv_app_sid;
+extern bool susfs_is_sid_ksu_domain(u32 sid);
+extern struct static_key_false susfs_is_avc_log_spoofing_enabled;
+#endif
+
 struct avc_entry {
 	u32			ssid;
 	u32			tsid;
@@ -716,10 +722,25 @@ static void avc_audit_post_callback(struct audit_buffer *ab, void *a)
 
 	rc = security_sid_to_context(sad->tsid, &tcontext,
 				     &tcontext_len);
+#ifdef CONFIG_KSU_SUSFS
+	if (static_branch_likely(&susfs_is_avc_log_spoofing_enabled)) {
+		if (unlikely(sad->tsid && susfs_is_sid_ksu_domain(sad->tsid))) {
+			u32 priv_sid = READ_ONCE(susfs_priv_app_sid);
+			if (rc)
+				audit_log_format(ab, " tsid=%d", priv_sid ? priv_sid : sad->tsid);
+			else
+				audit_log_format(ab, " tcontext=%s", "u:r:priv_app:s0:c512,c768");
+			goto bypass_orig_flow;
+		}
+	}
+#endif
 	if (rc)
 		audit_log_format(ab, " tsid=%d", sad->tsid);
 	else
 		audit_log_format(ab, " tcontext=%s", tcontext);
+#ifdef CONFIG_KSU_SUSFS
+bypass_orig_flow:
+#endif
 
 	tclass = secclass_map[sad->tclass-1].name;
 	audit_log_format(ab, " tclass=%s", tclass);
