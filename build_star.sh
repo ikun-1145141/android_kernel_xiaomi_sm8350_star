@@ -142,7 +142,17 @@ fi
     --enable QCOM_FASTRPC \
     --enable QCOM_TSENS \
     --enable QCOM_AOSS_QMP \
+    --enable ZRAM_BACKEND_LZO \
     --enable ZRAM_BACKEND_LZ4 \
+    --enable ZRAM_BACKEND_LZ4HC \
+    --enable ZRAM_BACKEND_LZ4K \
+    --enable ZRAM_BACKEND_LZ4KD \
+    --enable ZRAM_BACKEND_LZ4P \
+    --enable ZRAM_BACKEND_ZSTD \
+    --enable ZRAM_BACKEND_ZSTDN \
+    --enable ZRAM_BACKEND_ZSTDN_O \
+    --enable ZRAM_BACKEND_DEFLATE \
+    --enable ZRAM_BACKEND_842 \
     --enable ZRAM_DEF_COMP_LZ4 \
     --disable ZRAM_DEF_COMP_LZORLE \
     --set-str ZRAM_DEF_COMP "lz4" \
@@ -308,7 +318,17 @@ expected = {
     'CONFIG_QCOM_Q6V5_PAS': 'y',
     'CONFIG_QCOM_Q6V5_MSS': 'y',
     'CONFIG_USB_DWC3_MSM': 'y',
+    'CONFIG_ZRAM_BACKEND_LZO': 'y',
     'CONFIG_ZRAM_BACKEND_LZ4': 'y',
+    'CONFIG_ZRAM_BACKEND_LZ4HC': 'y',
+    'CONFIG_ZRAM_BACKEND_LZ4K': 'y',
+    'CONFIG_ZRAM_BACKEND_LZ4KD': 'y',
+    'CONFIG_ZRAM_BACKEND_LZ4P': 'y',
+    'CONFIG_ZRAM_BACKEND_ZSTD': 'y',
+    'CONFIG_ZRAM_BACKEND_ZSTDN': 'y',
+    'CONFIG_ZRAM_BACKEND_ZSTDN_O': 'y',
+    'CONFIG_ZRAM_BACKEND_DEFLATE': 'y',
+    'CONFIG_ZRAM_BACKEND_842': 'y',
     'CONFIG_ZRAM_DEF_COMP': '"lz4"',
     'CONFIG_EXTRA_FIRMWARE': '""',
     'CONFIG_LOCALVERSION': want_lv,

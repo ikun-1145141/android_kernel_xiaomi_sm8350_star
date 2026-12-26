@@ -16,7 +16,12 @@
 #include "backend_lzorle.h"
 #include "backend_lz4.h"
 #include "backend_lz4hc.h"
+#include "backend_lz4k.h"
+#include "backend_lz4kd.h"
+#include "backend_lz4p.h"
 #include "backend_zstd.h"
+#include "backend_zstdn.h"
+#include "backend_zstdn_o.h"
 #include "backend_deflate.h"
 #include "backend_842.h"
 
@@ -31,8 +36,23 @@ static const struct zcomp_ops *backends[] = {
 #if IS_ENABLED(CONFIG_ZRAM_BACKEND_LZ4HC)
 	&backend_lz4hc,
 #endif
+#if IS_ENABLED(CONFIG_ZRAM_BACKEND_LZ4K)
+	&backend_lz4k,
+#endif
+#if IS_ENABLED(CONFIG_ZRAM_BACKEND_LZ4KD)
+	&backend_lz4kd,
+#endif
+#if IS_ENABLED(CONFIG_ZRAM_BACKEND_LZ4P)
+	&backend_lz4p,
+#endif
 #if IS_ENABLED(CONFIG_ZRAM_BACKEND_ZSTD)
 	&backend_zstd,
+#endif
+#if IS_ENABLED(CONFIG_ZRAM_BACKEND_ZSTDN)
+	&backend_zstdn,
+#endif
+#if IS_ENABLED(CONFIG_ZRAM_BACKEND_ZSTDN_O)
+	&backend_zstdn_o,
 #endif
 #if IS_ENABLED(CONFIG_ZRAM_BACKEND_DEFLATE)
 	&backend_deflate,
