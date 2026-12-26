@@ -1207,8 +1207,10 @@ struct task_struct {
 	struct nameidata		*nameidata;
 
 #ifdef CONFIG_SYSVIPC
-	struct sysv_sem			sysvsem;
-	struct sysv_shm			sysvshm;
+	/*
+	 * sysvsem and sysvshm are relocated into ANDROID_KABI_RESERVE(3,4,8)
+	 * below to preserve task_struct field offsets for prebuilt KSU LKMs.
+	 */
 #endif
 #ifdef CONFIG_DETECT_HUNG_TASK
 	unsigned long			last_switch_count;
@@ -1709,8 +1711,17 @@ struct task_struct {
 #else
 	ANDROID_KABI_RESERVE(2);
 #endif
+#ifdef CONFIG_SYSVIPC
+#ifdef CONFIG_ANDROID_KABI_RESERVE
+	_ANDROID_KABI_REPLACE(ANDROID_KABI_RESERVE(3); ANDROID_KABI_RESERVE(4),
+			      struct sysv_shm sysvshm);
+#else
+	struct sysv_shm			sysvshm;
+#endif
+#else
 	ANDROID_KABI_RESERVE(3);
 	ANDROID_KABI_RESERVE(4);
+#endif
 #ifdef CONFIG_ARCH_LAHAINA
 	ANDROID_KABI_USE(5, s64 __user *ui_frame_info);
 #else
@@ -1726,7 +1737,11 @@ struct task_struct {
 #else
 	ANDROID_KABI_RESERVE(7);
 #endif
+#ifdef CONFIG_SYSVIPC
+	ANDROID_KABI_USE(8, struct sysv_sem sysvsem);
+#else
 	ANDROID_KABI_RESERVE(8);
+#endif
 
 #ifdef CONFIG_RV
 	/*

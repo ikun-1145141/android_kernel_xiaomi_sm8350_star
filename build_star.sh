@@ -158,7 +158,123 @@ fi
     --enable KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG \
     --enable KSU_SUSFS_OPEN_REDIRECT \
     --enable KSU_SUSFS_SUS_MAP \
-    --enable KSU_SUSFS_PRIORITY_UID_FILTER
+    --enable KSU_SUSFS_PRIORITY_UID_FILTER \
+    --enable NTSYNC \
+    --enable SYSVIPC \
+    --enable POSIX_MQUEUE \
+    --enable NAMESPACES \
+    --enable IPC_NS \
+    --enable PID_NS \
+    --enable UTS_NS \
+    --enable NET_NS \
+    --enable USER_NS \
+    --enable DEVTMPFS \
+    --disable DEVTMPFS_MOUNT \
+    --enable OVERLAY_FS \
+    --enable TMPFS_XATTR \
+    --enable TMPFS_POSIX_ACL \
+    --enable EXT4_FS_POSIX_ACL \
+    --enable EXT4_FS_SECURITY \
+    --enable BLK_DEV_LOOP \
+    --enable FUSE_FS \
+    --enable TUN \
+    --enable FW_LOADER_COMPRESS \
+    --enable CGROUPS \
+    --enable CGROUP_DEVICE \
+    --enable CGROUP_FREEZER \
+    --enable CGROUP_SCHED \
+    --enable FAIR_GROUP_SCHED \
+    --enable CFS_BANDWIDTH \
+    --enable CGROUP_CPUACCT \
+    --enable CGROUP_BPF \
+    --enable CGROUP_PIDS \
+    --enable CGROUP_NET_PRIO \
+    --enable CGROUP_NET_CLASSID \
+    --enable NET_CLS_CGROUP \
+    --enable CGROUP_PERF \
+    --enable CPUSETS \
+    --enable CPUSETS_V1 \
+    --enable MEMCG \
+    --enable BLK_CGROUP \
+    --enable BLK_DEV_THROTTLING \
+    --enable SECCOMP \
+    --enable SECCOMP_FILTER \
+    --enable KEYS \
+    --enable VETH \
+    --enable BRIDGE \
+    --enable BRIDGE_NETFILTER \
+    --enable VLAN_8021Q \
+    --enable BRIDGE_VLAN_FILTERING \
+    --enable VXLAN \
+    --enable MACVLAN \
+    --enable IPVLAN \
+    --enable DUMMY \
+    --enable NETFILTER_ADVANCED \
+    --enable NF_CONNTRACK \
+    --enable NF_CT_NETLINK \
+    --enable NF_NAT \
+    --enable NF_NAT_REDIRECT \
+    --enable IP_NF_IPTABLES \
+    --enable IP_NF_FILTER \
+    --enable IP_NF_MANGLE \
+    --enable IP_NF_RAW \
+    --enable IP_NF_NAT \
+    --enable IP_NF_TARGET_MASQUERADE \
+    --enable IP_NF_TARGET_REDIRECT \
+    --enable IP_NF_TARGET_REJECT \
+    --enable IP6_NF_IPTABLES \
+    --enable IP6_NF_FILTER \
+    --enable IP6_NF_MANGLE \
+    --enable IP6_NF_RAW \
+    --enable IP6_NF_NAT \
+    --enable IP6_NF_TARGET_MASQUERADE \
+    --enable IP6_NF_TARGET_REJECT \
+    --enable NETFILTER_XT_MATCH_ADDRTYPE \
+    --enable NETFILTER_XT_MATCH_CONNTRACK \
+    --enable NETFILTER_XT_MATCH_IPVS \
+    --enable NETFILTER_XT_MARK \
+    --enable NETFILTER_XT_TARGET_MARK \
+    --enable NETFILTER_XT_MATCH_COMMENT \
+    --enable NETFILTER_XT_MATCH_MULTIPORT \
+    --enable NETFILTER_XT_MATCH_STATE \
+    --enable NETFILTER_XT_MATCH_RECENT \
+    --enable NETFILTER_XT_MATCH_LIMIT \
+    --enable NETFILTER_XT_MATCH_OWNER \
+    --enable NETFILTER_XT_MATCH_PKTTYPE \
+    --enable NETFILTER_XT_MATCH_BPF \
+    --enable NETFILTER_XT_TARGET_LOG \
+    --enable NETFILTER_XT_TARGET_TCPMSS \
+    --enable IP_SET \
+    --enable IP_SET_HASH_IP \
+    --enable IP_SET_HASH_NET \
+    --enable NETFILTER_XT_SET \
+    --enable NF_NAT_FTP \
+    --enable NF_CONNTRACK_FTP \
+    --enable NF_NAT_TFTP \
+    --enable NF_CONNTRACK_TFTP \
+    --enable NF_TABLES \
+    --enable NF_TABLES_INET \
+    --enable NF_TABLES_IPV4 \
+    --enable NF_TABLES_IPV6 \
+    --enable NF_TABLES_NETDEV \
+    --enable NFT_CT \
+    --enable NFT_NAT \
+    --enable NFT_MASQ \
+    --enable NFT_REDIR \
+    --enable NFT_REJECT \
+    --enable NFT_FIB \
+    --enable NFT_FIB_IPV4 \
+    --enable NFT_FIB_IPV6 \
+    --enable NFT_FIB_INET \
+    --enable NFT_FWD_NETDEV \
+    --enable NFT_NUMGEN \
+    --enable NFT_COMPAT \
+    --enable IP_VS \
+    --enable IP_VS_NFCT \
+    --enable IP_VS_PROTO_TCP \
+    --enable IP_VS_PROTO_UDP \
+    --enable IP_VS_RR \
+    --enable IP_SCTP
 
 make "${args[@]}" olddefconfig
 
@@ -233,6 +349,125 @@ expected = {
     'CONFIG_KSU_SUSFS_OPEN_REDIRECT': 'y',
     'CONFIG_KSU_SUSFS_SUS_MAP': 'y',
     'CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER': 'y',
+    # NTSYNC + DroidSpaces + Docker invariants
+    'CONFIG_NTSYNC': 'y',
+    'CONFIG_SYSVIPC': 'y',
+    'CONFIG_POSIX_MQUEUE': 'y',
+    'CONFIG_NAMESPACES': 'y',
+    'CONFIG_IPC_NS': 'y',
+    'CONFIG_PID_NS': 'y',
+    'CONFIG_UTS_NS': 'y',
+    'CONFIG_NET_NS': 'y',
+    'CONFIG_USER_NS': 'y',
+    'CONFIG_DEVTMPFS': 'y',
+    'CONFIG_DEVTMPFS_MOUNT': 'n',
+    'CONFIG_OVERLAY_FS': 'y',
+    'CONFIG_TMPFS_XATTR': 'y',
+    'CONFIG_TMPFS_POSIX_ACL': 'y',
+    'CONFIG_EXT4_FS_POSIX_ACL': 'y',
+    'CONFIG_EXT4_FS_SECURITY': 'y',
+    'CONFIG_BLK_DEV_LOOP': 'y',
+    'CONFIG_FUSE_FS': 'y',
+    'CONFIG_TUN': 'y',
+    'CONFIG_FW_LOADER_COMPRESS': 'y',
+    'CONFIG_CGROUPS': 'y',
+    'CONFIG_CGROUP_DEVICE': 'y',
+    'CONFIG_CGROUP_FREEZER': 'y',
+    'CONFIG_CGROUP_SCHED': 'y',
+    'CONFIG_FAIR_GROUP_SCHED': 'y',
+    'CONFIG_CFS_BANDWIDTH': 'y',
+    'CONFIG_CGROUP_CPUACCT': 'y',
+    'CONFIG_CGROUP_BPF': 'y',
+    'CONFIG_CGROUP_PIDS': 'y',
+    'CONFIG_CGROUP_NET_PRIO': 'y',
+    'CONFIG_CGROUP_NET_CLASSID': 'y',
+    'CONFIG_NET_CLS_CGROUP': 'y',
+    'CONFIG_CGROUP_PERF': 'y',
+    'CONFIG_CPUSETS': 'y',
+    'CONFIG_CPUSETS_V1': 'y',
+    'CONFIG_MEMCG': 'y',
+    'CONFIG_BLK_CGROUP': 'y',
+    'CONFIG_BLK_DEV_THROTTLING': 'y',
+    'CONFIG_SECCOMP': 'y',
+    'CONFIG_SECCOMP_FILTER': 'y',
+    'CONFIG_KEYS': 'y',
+    'CONFIG_VETH': 'y',
+    'CONFIG_BRIDGE': 'y',
+    'CONFIG_BRIDGE_NETFILTER': 'y',
+    'CONFIG_VLAN_8021Q': 'y',
+    'CONFIG_BRIDGE_VLAN_FILTERING': 'y',
+    'CONFIG_VXLAN': 'y',
+    'CONFIG_MACVLAN': 'y',
+    'CONFIG_IPVLAN': 'y',
+    'CONFIG_DUMMY': 'y',
+    'CONFIG_NETFILTER_ADVANCED': 'y',
+    'CONFIG_NF_CONNTRACK': 'y',
+    'CONFIG_NF_CT_NETLINK': 'y',
+    'CONFIG_NF_NAT': 'y',
+    'CONFIG_NF_NAT_REDIRECT': 'y',
+    'CONFIG_IP_NF_IPTABLES': 'y',
+    'CONFIG_IP_NF_FILTER': 'y',
+    'CONFIG_IP_NF_MANGLE': 'y',
+    'CONFIG_IP_NF_RAW': 'y',
+    'CONFIG_IP_NF_NAT': 'y',
+    'CONFIG_IP_NF_TARGET_MASQUERADE': 'y',
+    'CONFIG_IP_NF_TARGET_REDIRECT': 'y',
+    'CONFIG_IP_NF_TARGET_REJECT': 'y',
+    'CONFIG_IP6_NF_IPTABLES': 'y',
+    'CONFIG_IP6_NF_FILTER': 'y',
+    'CONFIG_IP6_NF_MANGLE': 'y',
+    'CONFIG_IP6_NF_RAW': 'y',
+    'CONFIG_IP6_NF_NAT': 'y',
+    'CONFIG_IP6_NF_TARGET_MASQUERADE': 'y',
+    'CONFIG_IP6_NF_TARGET_REJECT': 'y',
+    'CONFIG_NETFILTER_XT_MATCH_ADDRTYPE': 'y',
+    'CONFIG_NETFILTER_XT_MATCH_CONNTRACK': 'y',
+    'CONFIG_NETFILTER_XT_MATCH_IPVS': 'y',
+    'CONFIG_NETFILTER_XT_MARK': 'y',
+    'CONFIG_NETFILTER_XT_TARGET_MARK': 'y',
+    'CONFIG_NETFILTER_XT_MATCH_COMMENT': 'y',
+    'CONFIG_NETFILTER_XT_MATCH_MULTIPORT': 'y',
+    'CONFIG_NETFILTER_XT_MATCH_STATE': 'y',
+    'CONFIG_NETFILTER_XT_MATCH_RECENT': 'y',
+    'CONFIG_NETFILTER_XT_MATCH_LIMIT': 'y',
+    'CONFIG_NETFILTER_XT_MATCH_OWNER': 'y',
+    'CONFIG_NETFILTER_XT_MATCH_PKTTYPE': 'y',
+    'CONFIG_NETFILTER_XT_MATCH_BPF': 'y',
+    'CONFIG_NETFILTER_XT_TARGET_LOG': 'y',
+    'CONFIG_NETFILTER_XT_TARGET_TCPMSS': 'y',
+    'CONFIG_IP_SET': 'y',
+    'CONFIG_IP_SET_HASH_IP': 'y',
+    'CONFIG_IP_SET_HASH_NET': 'y',
+    'CONFIG_NETFILTER_XT_SET': 'y',
+    'CONFIG_NF_NAT_FTP': 'y',
+    'CONFIG_NF_CONNTRACK_FTP': 'y',
+    'CONFIG_NF_NAT_TFTP': 'y',
+    'CONFIG_NF_CONNTRACK_TFTP': 'y',
+    'CONFIG_NF_TABLES': 'y',
+    'CONFIG_NF_TABLES_INET': 'y',
+    'CONFIG_NF_TABLES_IPV4': 'y',
+    'CONFIG_NF_TABLES_IPV6': 'y',
+    'CONFIG_NF_TABLES_NETDEV': 'y',
+    'CONFIG_NFT_CT': 'y',
+    'CONFIG_NFT_NAT': 'y',
+    'CONFIG_NFT_MASQ': 'y',
+    'CONFIG_NFT_REDIR': 'y',
+    'CONFIG_NFT_REJECT': 'y',
+    'CONFIG_NFT_FIB': 'y',
+    'CONFIG_NFT_FIB_IPV4': 'y',
+    'CONFIG_NFT_FIB_IPV6': 'y',
+    'CONFIG_NFT_FIB_INET': 'y',
+    'CONFIG_NFT_FWD_NETDEV': 'y',
+    'CONFIG_NFT_NUMGEN': 'y',
+    'CONFIG_NFT_COMPAT': 'y',
+    'CONFIG_IP_VS': 'y',
+    'CONFIG_IP_VS_NFCT': 'y',
+    'CONFIG_IP_VS_PROTO_TCP': 'y',
+    'CONFIG_IP_VS_PROTO_UDP': 'y',
+    'CONFIG_IP_VS_RR': 'y',
+    'CONFIG_IP_SCTP': 'y',
+    'CONFIG_SECURITY_SELINUX': 'y',
+    'CONFIG_SECURITY_APPARMOR': 'n',
 }
 bad = {k: (w, vals.get(k, 'n')) for k, w in expected.items() if vals.get(k, 'n') != w}
 if bad:
