@@ -1361,8 +1361,12 @@ static u32 get_cpus_qos(const struct cpumask *mask)
 		if (check_cpu_isolated(cpu))
 			continue;
 		value = cpuidle_governor_latency_req(cpu);
-		if (value >= 0 && value < latency)
-			latency = value;
+		if (value >= 0) {
+			/* cpuidle_governor_latency_req() returns nanoseconds. */
+			value = div_s64(value, NSEC_PER_USEC);
+			if (value < latency)
+				latency = value;
+		}
 	}
 	return latency;
 }

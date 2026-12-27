@@ -3787,7 +3787,7 @@ static void fts_input_report_key(struct fts_ts_info *info, int key_code)
 static void fts_nop_event_handler(struct fts_ts_info *info,
 				  unsigned char *event)
 {
-	logError(1,
+	logError(0,
 		 "%s %s Doing nothing for event = %02X %02X %02X %02X %02X %02X %02X %02X\n",
 		 tag, __func__, event[0], event[1], event[2], event[3],
 		 event[4], event[5], event[6], event[7]);
@@ -3951,7 +3951,7 @@ static void fts_enter_pointer_event_handler(struct fts_ts_info *info,
 #ifdef FTS_FOD_AREA_REPORT
 		if (fts_is_in_fodarea(x, y) && !(info->fod_id & ~(1 << touchId))) {
 			__set_bit(touchId, &info->sleep_finger);
-			logError(1, "%s :Event 0x%02x", __func__, *event);
+			logError(0, "%s :Event 0x%02x", __func__, *event);
 			if (fts_fingerprint_is_enable()) {
 				info->fod_x = x;
 				info->fod_y = y;
@@ -3962,10 +3962,10 @@ static void fts_enter_pointer_event_handler(struct fts_ts_info *info,
 					input_report_key(info->input_dev, BTN_INFO, 1);
 					update_fod_press_status(1);
 				}
-				logError(1,	"%s  %s :  FOD Press :%d, fod_id:%08x\n", tag, __func__, touchId, info->fod_id);
+				logError(0,	"%s  %s :  FOD Press :%d, fod_id:%08x\n", tag, __func__, touchId, info->fod_id);
 			}
 		} else if (__test_and_clear_bit(touchId, &info->fod_id)) {
-			logError(1, "%s :Event 0x%02x", __func__, *event);
+			logError(0, "%s :Event 0x%02x", __func__, *event);
 			input_report_abs(info->input_dev, ABS_MT_WIDTH_MINOR, 0);
 			input_report_key(info->input_dev, BTN_INFO, 0);
 			update_fod_press_status(0);
@@ -3973,7 +3973,7 @@ static void fts_enter_pointer_event_handler(struct fts_ts_info *info,
 			info->fod_y = 0;
 			info->fod_coordinate_update = false;
 			info->fod_down = false;
-			logError(1, "%s  %s :  FOD Release :%d\n", tag, __func__, touchId);
+			logError(0, "%s  %s :  FOD Release :%d\n", tag, __func__, touchId);
 			__clear_bit(touchId, &info->sleep_finger);
 		}
 #endif
@@ -4012,9 +4012,9 @@ static void fts_leave_pointer_event_handler(struct fts_ts_info *info,
 		if (info->fod_id)
 			touchId = ffs(info->fod_id) - 1;
 		else
-			logError(1, "%s %s Fod release report without fod id\n", tag, __func__);
+			logError(0, "%s %s Fod release report without fod id\n", tag, __func__);
 		info->fod_overlap = 0;
-		logError(1,	"%s  %s :  FOD Release :%d, fod_id:%08x\n", tag, __func__, touchId, info->fod_id);
+		logError(0,	"%s  %s :  FOD Release :%d, fod_id:%08x\n", tag, __func__, touchId, info->fod_id);
 		/* fod release don't care touch event release in normal mode */
 		if (info->touch_id)
 			goto exit;

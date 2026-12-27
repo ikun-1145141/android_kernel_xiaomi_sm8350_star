@@ -363,7 +363,7 @@ static void cam_sensor_driver_i2c_remove(struct i2c_client *client)
 
 	if (!s_ctrl) {
 		CAM_ERR(CAM_SENSOR, "sensor device is NULL");
-		
+		return;
 	}
 
 	CAM_DBG(CAM_SENSOR, "i2c remove invoked");

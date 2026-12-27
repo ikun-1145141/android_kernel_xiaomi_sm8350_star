@@ -142,6 +142,10 @@ fi
     --enable QCOM_FASTRPC \
     --enable QCOM_TSENS \
     --enable QCOM_AOSS_QMP \
+    --disable PCIEASPM_DEFAULT \
+    --disable PCIEASPM_POWERSAVE \
+    --disable PCIEASPM_POWER_SUPERSAVE \
+    --enable PCIEASPM_PERFORMANCE \
     --enable ZRAM_BACKEND_LZO \
     --enable ZRAM_BACKEND_LZ4 \
     --enable ZRAM_BACKEND_LZ4HC \
@@ -318,6 +322,9 @@ expected = {
     'CONFIG_QCOM_Q6V5_PAS': 'y',
     'CONFIG_QCOM_Q6V5_MSS': 'y',
     'CONFIG_USB_DWC3_MSM': 'y',
+    'CONFIG_PCIEASPM': 'y',
+    'CONFIG_PCIEASPM_PERFORMANCE': 'y',
+    'CONFIG_PCIEASPM_POWER_SUPERSAVE': 'n',
     'CONFIG_ZRAM_BACKEND_LZO': 'y',
     'CONFIG_ZRAM_BACKEND_LZ4': 'y',
     'CONFIG_ZRAM_BACKEND_LZ4HC': 'y',

@@ -418,7 +418,7 @@ static bool cam_res_mgr_group_has_active_gpio(const char *group_name)
 }
 
 static int cam_res_mgr_shared_pinctrl_select_state(
-	int idx, bool active)
+	int idx, bool active, bool force)
 {
 	int rc = 0, i;
 	struct pinctrl_state *target;
@@ -445,8 +445,41 @@ static int cam_res_mgr_shared_pinctrl_select_state(
 		target = cam_res->pctrl_res[idx].active;
 		new_status = PINCTRL_STATUS_ACTIVE;
 		if (cam_res->pctrl_res[idx].pstatus == PINCTRL_STATUS_ACTIVE &&
-		    cam_res->cur_pctrl_state == target)
-			return 0;
+		    cam_res->cur_pctrl_state == target) {
+			if (!force)
+				return 0;
+			/*
+			 * pinctrl_select_state() is a no-op when p->state == target.
+			 * Bounce through suspend when gpio_request_one() just ran
+			 * so msm_pinmux_set_mux() restores non-GPIO functions (e.g.
+			 * CAMIF_MCLK1/3) on the active state.
+			 */
+			if (cam_res->pctrl_res[idx].suspend != target) {
+				struct pinctrl_state *susp =
+					cam_res->pctrl_res[idx].suspend;
+
+				rc = pinctrl_select_state(cam_res->pinctrl, susp);
+				if (rc) {
+					CAM_ERR(CAM_RES,
+						"failed to reset shared pinctrl idx:%d (%s) rc:%d",
+						idx, dt->pctrl_name[idx], rc);
+					return rc;
+				}
+				cam_res->cur_pctrl_state = susp;
+				for (i = 0; i < dt->num_shared_pctrl_gpio; i++) {
+					if (cam_res->pctrl_res[i].pstatus ==
+					    PINCTRL_STATUS_PUT)
+						continue;
+					if (cam_res->pctrl_res[i].suspend == susp)
+						cam_res->pctrl_res[i].pstatus =
+							PINCTRL_STATUS_SUSPEND;
+					else if (cam_res->pctrl_res[i].pstatus ==
+						 PINCTRL_STATUS_ACTIVE)
+						cam_res->pctrl_res[i].pstatus =
+							PINCTRL_STATUS_GOT;
+				}
+			}
+		}
 	} else {
 		target = cam_res->pctrl_res[idx].suspend;
 		new_status = PINCTRL_STATUS_SUSPEND;
@@ -473,7 +506,7 @@ static int cam_res_mgr_shared_pinctrl_select_state(
 	 * handles. Switching the single cam_res->pinctrl handle clears SW mux
 	 * ownership of any other active group (without changing TLMM HW), so
 	 * demote evicted active groups back to GOT so their next open
-	 * re-selects active before gpio_request_one().
+	 * re-selects active after gpio_request_one().
 	 */
 	for (i = 0; i < dt->num_shared_pctrl_gpio; i++) {
 		if (cam_res->pctrl_res[i].pstatus == PINCTRL_STATUS_PUT)
@@ -573,18 +606,6 @@ int cam_res_mgr_gpio_request(struct device *dev, uint gpio,
 				rc = -EINVAL;
 				goto end;
 			}
-
-			/*
-			 * Select active pinctrl state BEFORE gpio_request_one().
-			 * Under 6.18 pinctrl-msm (.strict = true), claiming the
-			 * mux first keeps MCLK pins on cam_mclk (gpio_request_one()
-			 * returns -EINVAL without reprogramming TLMM back to
-			 * func0/gpio), while pure GPIO pins still succeed.
-			 */
-			rc = cam_res_mgr_shared_pinctrl_select_state(
-				pctrl_idx, true);
-			if (rc)
-				goto end;
 		}
 	}
 
@@ -608,7 +629,24 @@ int cam_res_mgr_gpio_request(struct device *dev, uint gpio,
 		} else {
 			CAM_ERR(CAM_RES, "gpio %d:%s request fails rc = %d",
 				gpio, label, rc);
-			goto err_suspend_pctrl;
+			goto end;
+		}
+	}
+
+	/*
+	 * Select active pinctrl state AFTER gpio_request_one().
+	 * Star uses pinctrl-lahaina-core.c (.strict = false), where
+	 * gpio_request_one() calls msm_pinmux_request_gpio() and resets
+	 * CAMIF_MCLK1/3 back to func0 (gpio). Selecting active last ensures
+	 * the pinmux ends up on cam_mclk (func1) matching the 5.4 driver.
+	 */
+	if (is_shared_pctrl_gpio) {
+		rc = cam_res_mgr_shared_pinctrl_select_state(
+			pctrl_idx, true, gpio_req_ok);
+		if (rc) {
+			if (!gpio_found)
+				goto err_free_gpio;
+			goto end;
 		}
 	}
 
@@ -667,11 +705,10 @@ int cam_res_mgr_gpio_request(struct device *dev, uint gpio,
 err_free_gpio:
 	if (gpio_req_ok)
 		gpio_free(gpio);
-err_suspend_pctrl:
 	if (pctrl_idx >= 0 &&
 	    !cam_res_mgr_group_has_active_gpio(
 		    cam_res->dt.pctrl_name[pctrl_idx]))
-		cam_res_mgr_shared_pinctrl_select_state(pctrl_idx, false);
+		cam_res_mgr_shared_pinctrl_select_state(pctrl_idx, false, false);
 end:
 	mutex_unlock(&cam_res->gpio_res_lock);
 	return rc;
@@ -796,7 +833,7 @@ static void cam_res_mgr_gpio_free(struct device *dev, uint gpio)
 			    !cam_res_mgr_group_has_active_gpio(
 				    cam_res->dt.pctrl_name[pctrl_idx]))
 				cam_res_mgr_shared_pinctrl_select_state(
-					pctrl_idx, false);
+					pctrl_idx, false, false);
 		}
 
 		if (do_gpio_free) {
