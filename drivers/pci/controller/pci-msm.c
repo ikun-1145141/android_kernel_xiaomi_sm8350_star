@@ -1307,6 +1307,8 @@ static struct msm_pcie_reg_dump_t phy_reg_dump[MSM_PCIE_PHY_REG_DUMP + 1] = {
 static int msm_pcie_drv_send_rpmsg(struct msm_pcie_dev_t *pcie_dev,
 				   struct msm_pcie_drv_msg *msg);
 static void msm_pcie_config_sid(struct msm_pcie_dev_t *dev);
+static void msm_pcie_mark_root_d0(struct msm_pcie_dev_t *pcie_dev,
+				  struct pci_dev *pci_dev);
 static void msm_pcie_config_l0s_disable_all(struct msm_pcie_dev_t *dev,
 				struct pci_bus *bus);
 static void msm_pcie_config_l1_disable_all(struct msm_pcie_dev_t *dev,
@@ -4837,6 +4839,7 @@ static int msm_pcie_enable(struct msm_pcie_dev_t *dev)
 		PCIE_DBG(dev,
 			"PCIe: RC%d: endpoint config space is accessible\n",
 			dev->rc_idx);
+		msm_pcie_mark_root_d0(dev, dev->dev);
 	} else {
 		PCIE_ERR(dev,
 			"PCIe: RC%d: endpoint config space is not accessible\n",
@@ -6975,6 +6978,114 @@ out:
 }
 EXPORT_SYMBOL(msm_pcie_set_link_bandwidth);
 
+static void msm_pcie_mark_root_d0(struct msm_pcie_dev_t *pcie_dev,
+				  struct pci_dev *pci_dev)
+{
+	pci_channel_state_t state;
+
+	if (!pci_dev)
+		return;
+
+	pci_dev->current_state = PCI_D0;
+	state = READ_ONCE(pci_dev->error_state);
+	if (state == pci_channel_io_frozen)
+		cmpxchg(&pci_dev->error_state, pci_channel_io_frozen,
+			pci_channel_io_normal);
+	else if (state == pci_channel_io_perm_failure)
+		PCIE_ERR(pcie_dev,
+			 "PCIe: RC%d: root port unexpectedly marked perm_failure\n",
+			 pcie_dev->rc_idx);
+}
+
+#ifdef CONFIG_PM_SLEEP
+static void msm_pcie_fixup_suspend(struct pci_dev *dev);
+static void msm_pcie_fixup_resume(struct pci_dev *dev);
+
+static int msm_pci_pm_suspend_noirq(struct device *dev)
+{
+	struct pci_dev *pci_dev = to_pci_dev(dev);
+	struct msm_root_dev_t *root_dev = dev_get_drvdata(dev);
+	struct msm_pcie_dev_t *pcie_dev;
+	unsigned long flags;
+	bool cfg_access;
+
+	if (!root_dev || !root_dev->pcie_dev)
+		return 0;
+
+	pcie_dev = root_dev->pcie_dev;
+	spin_lock_irqsave(&pcie_dev->cfg_lock, flags);
+	cfg_access = pcie_dev->cfg_access;
+	spin_unlock_irqrestore(&pcie_dev->cfg_lock, flags);
+
+	if (pcie_dev->user_suspend || !cfg_access ||
+	    pcie_dev->link_status != MSM_PCIE_LINK_ENABLED) {
+		pci_dev->skip_bus_pm = true;
+		return 0;
+	}
+
+	msm_pcie_fixup_suspend(pci_dev);
+	return 0;
+}
+
+static int msm_pci_pm_resume_noirq(struct device *dev)
+{
+	struct pci_dev *pci_dev = to_pci_dev(dev);
+	struct msm_root_dev_t *root_dev = dev_get_drvdata(dev);
+	struct msm_pcie_dev_t *pcie_dev;
+	unsigned long flags;
+	bool cfg_access;
+
+	if (!root_dev || !root_dev->pcie_dev)
+		return 0;
+
+	pcie_dev = root_dev->pcie_dev;
+	spin_lock_irqsave(&pcie_dev->cfg_lock, flags);
+	cfg_access = pcie_dev->cfg_access;
+	spin_unlock_irqrestore(&pcie_dev->cfg_lock, flags);
+
+	if (pcie_dev->user_suspend || !cfg_access ||
+	    pcie_dev->link_status != MSM_PCIE_LINK_ENABLED)
+		return 0;
+
+	msm_pcie_mark_root_d0(pcie_dev, pci_dev);
+	return 0;
+}
+
+static int msm_pci_pm_resume(struct device *dev)
+{
+	struct pci_dev *pci_dev = to_pci_dev(dev);
+	struct msm_root_dev_t *root_dev = dev_get_drvdata(dev);
+	struct msm_pcie_dev_t *pcie_dev;
+	unsigned long flags;
+	bool cfg_access;
+
+	if (!root_dev || !root_dev->pcie_dev)
+		return 0;
+
+	pcie_dev = root_dev->pcie_dev;
+	if (pcie_dev->user_suspend)
+		return 0;
+
+	if (pcie_dev->link_status == MSM_PCIE_LINK_DISABLED)
+		msm_pcie_fixup_resume(pci_dev);
+
+	spin_lock_irqsave(&pcie_dev->cfg_lock, flags);
+	cfg_access = pcie_dev->cfg_access;
+	spin_unlock_irqrestore(&pcie_dev->cfg_lock, flags);
+
+	if (cfg_access && pcie_dev->link_status == MSM_PCIE_LINK_ENABLED)
+		msm_pcie_mark_root_d0(pcie_dev, pci_dev);
+
+	return 0;
+}
+#endif
+
+static const struct dev_pm_ops msm_pci_pm_ops = {
+	SET_NOIRQ_SYSTEM_SLEEP_PM_OPS(msm_pci_pm_suspend_noirq,
+				      msm_pci_pm_resume_noirq)
+	SET_SYSTEM_SLEEP_PM_OPS(NULL, msm_pci_pm_resume)
+};
+
 static int msm_pci_probe(struct pci_dev *pci_dev,
 		  const struct pci_device_id *device_id)
 {
@@ -7001,6 +7112,12 @@ static int msm_pci_probe(struct pci_dev *pci_dev,
 		return ret;
 	}
 
+#ifdef CONFIG_PCI_QTI
+	pci_dev->no_d3hot = true;
+#endif
+	pci_dev->bridge_d3 = false;
+	pci_d3cold_disable(pci_dev);
+
 	return 0;
 }
 
@@ -7015,6 +7132,9 @@ static struct pci_driver msm_pci_driver = {
 	.name = "pci-msm-rc",
 	.id_table = msm_pci_device_id,
 	.probe = msm_pci_probe,
+	.driver = {
+		.pm = &msm_pci_pm_ops,
+	},
 };
 
 static const struct of_device_id msm_pcie_match[] = {
@@ -7648,6 +7768,7 @@ static int msm_pcie_pm_resume(struct pci_dev *dev,
 			 pcie_dev->rc_idx);
 		pci_load_and_free_saved_state(dev, &pcie_dev->saved_state);
 		pci_restore_state(dev);
+		msm_pcie_mark_root_d0(pcie_dev, dev);
 	}
 
 	msm_msi_config_access(dev_get_msi_domain(&pcie_dev->dev->dev), true);
@@ -7889,6 +8010,7 @@ static int msm_pcie_drv_resume(struct msm_pcie_dev_t *pcie_dev)
 	pcie_dev->cfg_access = true;
 	spin_unlock_irq(&pcie_dev->cfg_lock);
 	pcie_dev->link_status = MSM_PCIE_LINK_ENABLED;
+	msm_pcie_mark_root_d0(pcie_dev, pcie_dev->dev);
 
 	/* resume access to MSI register as link is resumed */
 	msm_msi_config_access(dev_get_msi_domain(&pcie_dev->dev->dev), true);

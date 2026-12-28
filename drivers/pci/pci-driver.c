@@ -984,6 +984,26 @@ static int pci_pm_resume_noirq(struct device *dev)
 	if (dev_pm_skip_resume(dev))
 		return 0;
 
+#ifdef CONFIG_PCI_QTI
+	/*
+	 * Qualcomm devices with no_d3hot (including pci-msm-rc and cnss_pci)
+	 * may still have cfg_access disabled here when the client driver owns
+	 * resume. Run resume_early fixups (so pci-msm-rc resumes when
+	 * user_suspend is false), but skip pci_pm_default_resume_early(),
+	 * PME root status cleanup, and pci_pm_bridge_power_up_actions() so
+	 * inaccessible config reads cannot mark current_state D3cold or
+	 * falsely disconnect downstream endpoints.
+	 */
+	if (pci_dev->no_d3hot) {
+		pci_fixup_device(pci_fixup_resume_early, pci_dev);
+		if (pci_has_legacy_pm_support(pci_dev))
+			return 0;
+		if (pm && pm->resume_noirq)
+			return pm->resume_noirq(dev);
+		return 0;
+	}
+#endif
+
 	/*
 	 * In the suspend-to-idle case, devices left in D0 during suspend will
 	 * stay in D0, so it is not necessary to restore or update their
@@ -1020,6 +1040,20 @@ static int pci_pm_resume(struct device *dev)
 {
 	struct pci_dev *pci_dev = to_pci_dev(dev);
 	const struct dev_pm_ops *pm = dev->driver ? dev->driver->pm : NULL;
+
+#ifdef CONFIG_PCI_QTI
+	/*
+	 * Qualcomm root ports manage link power-up and config restore in their
+	 * own driver path; avoid pci_restore_standard_config() reading 0xffff
+	 * and poisoning current_state to PCI_D3cold while a client holds the
+	 * link suspended.
+	 */
+	if (pci_dev->no_d3hot && pci_has_subordinate(pci_dev)) {
+		if (pm && pm->resume)
+			return pm->resume(dev);
+		return 0;
+	}
+#endif
 
 	/*
 	 * This is necessary for the suspend error path in which resume is
@@ -1398,12 +1432,15 @@ static int pci_pm_runtime_resume(struct device *dev)
 
 	pci_fixup_device(pci_fixup_resume_early, pci_dev);
 #ifdef CONFIG_PCI_QTI
-	if (!pci_dev->no_d3hot)
+	if (!pci_dev->no_d3hot) {
 #endif
 		pci_pm_default_resume(pci_dev);
 
-	if (prev_state == PCI_D3cold)
-		pci_pm_bridge_power_up_actions(pci_dev);
+		if (prev_state == PCI_D3cold)
+			pci_pm_bridge_power_up_actions(pci_dev);
+#ifdef CONFIG_PCI_QTI
+	}
+#endif
 
 	if (pm && pm->runtime_resume)
 		error = pm->runtime_resume(dev);
